@@ -36,6 +36,7 @@ The debug APK is in app/build/outputs/apk/debug/app-debug.apk.
 ## Working agreements
 - Use short-lived branches. Fetch and check open PRs when a remote exists.
 - Keep workout and day calculations deterministic. Round scores for display only.
+- Dumbbell weights are pounds per single dumbbell throughout, including Hevy, Smart Reps and exports. Never double or halve the load.
 - A workout's target snapshot stays fixed regardless of later preference changes.
 - Keep imported history available for reference and out of active scoring.
 - Use synthetic test data. Keep health exports, local settings and keys out of Git.

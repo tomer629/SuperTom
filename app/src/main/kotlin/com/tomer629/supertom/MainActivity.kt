@@ -80,6 +80,7 @@ private fun Verification(repo: TrainingRepository) {
                 Text("SMART REPS    /    ${position + 1} OF ${plans.size}",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(item.exercise.name, style = MaterialTheme.typography.titleLarge)
+                Text(item.exercise.weightLabel())
                 Text("Adjust a set to pin its target. Auto follows your recent workouts.",
                     style = MaterialTheme.typography.bodyMedium)
                 item.reps.forEachIndexed { index, reps ->

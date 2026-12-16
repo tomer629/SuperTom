@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
     WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
     WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
     DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
-], version = 1)
+], version = 2, exportSchema = true)
 abstract class SuperDatabase : RoomDatabase() {
     abstract fun training(): TrainingDao
     abstract fun days(): DayDao
@@ -18,7 +18,7 @@ abstract class SuperDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
             context.applicationContext, "supertom.db"
-        ).setDriver(AndroidSQLiteDriver()).build()
+        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands).build()
     }
 }
 

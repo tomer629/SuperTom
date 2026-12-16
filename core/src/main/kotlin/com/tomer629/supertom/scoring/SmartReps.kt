@@ -3,6 +3,7 @@ package com.tomer629.supertom.scoring
 import com.tomer629.supertom.model.*
 import kotlin.math.roundToInt
 
+/** Weights always use the same units as logged sets, pounds per single dumbbell. */
 data class RepRule(
     val min: Int, val max: Int, val override: Int? = null,
     val targetRpe: Double = 8.0, val plannedLbs: Double? = null

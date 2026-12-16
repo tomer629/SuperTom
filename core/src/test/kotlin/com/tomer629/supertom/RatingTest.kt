@@ -71,6 +71,13 @@ class RatingTest {
         assertEquals(CAP, workoutRating(30L * 86_400_000, listOf(lift), true).c)
     }
 
+    @Test fun resistanceFallback() {
+        for (load in listOf(null, -1.0, 0.0, 1.0)) {
+            val lift = Lift(TOTAL_EFFECTIVE_VOLUME, listOf(12), listOf(Effort(0, 12, load)), past(12, 1.0))
+            assertEquals(1.1875, workoutRating(3, listOf(lift)).b)
+        }
+    }
+
     @Test fun dropsetsAndMixedRpe() {
         val sets = listOf(Effort(0, 20, 100.0, type = SetType.WARMUP), Effort(1, 10, 100.0, 8.0),
             Effort(2, 4, 50.0, type = SetType.DROPSET), Effort(3, 4, 50.0, 7.0))

@@ -30,6 +30,37 @@ class RoomTest {
 
     @AfterTest fun close() = db.close()
 
+    @Test fun migrateOriginalWorkoutB() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val schema = org.json.JSONObject(java.io.File(
+            "schemas/com.tomer629.supertom.data.local.SuperDatabase/1.json"
+        ).readText()).getJSONObject("database").getJSONArray("entities")
+        context.openOrCreateDatabase("supertom.db", 0, null).use { old ->
+            repeat(schema.length()) { i ->
+                val entity = schema.getJSONObject(i)
+                fun create(json: org.json.JSONObject) = old.execSQL(json.getString("createSql")
+                    .replace("\${TABLE_NAME}", entity.getString("tableName")))
+                create(entity)
+                entity.optJSONArray("indices")?.let { indices ->
+                    repeat(indices.length()) { create(indices.getJSONObject(it)) }
+                }
+            }
+            old.execSQL("INSERT INTO seasons VALUES(1,'Winter Indoor',3,4,4,6000,'[]','B')")
+            old.execSQL("INSERT INTO templates VALUES(2,1,'B','Pull')")
+            old.execSQL("INSERT INTO exercises VALUES(1,'Face Pull + Banded Lateral Raise','Shoulders','bands','TOTAL_EFFECTIVE_VOLUME',null,null,0)")
+            old.execSQL("INSERT INTO exercises VALUES(2,'Curl','Biceps','fixed_dumbbells','TOTAL_EFFECTIVE_VOLUME',null,null,0)")
+            old.execSQL("INSERT INTO slots VALUES(2,4,1,12,20,3,'superset',8),(2,5,2,8,15,3,'dropset',8)")
+            old.version = 1
+        }
+        val upgraded = SuperDatabase.open(context)
+        try {
+            val training = upgraded.training()
+            assertEquals(listOf("Face Pull", "Banded Lateral Raise", "Curl"),
+                training.slots(2).map { training.exercise(it.exerciseId).name })
+            assertEquals("Face Pull + Banded Lateral Raise", training.exercise(1).name)
+        } finally { upgraded.close() }
+    }
+
     @Test fun seedIsIdempotent() = runBlocking {
         repo.configure(dao.settings()!!.copy(displayName = "TOM"))
         repo.initialize()
@@ -37,7 +68,12 @@ class RoomTest {
         assertEquals(listOf("A", "B"), repo.templates().map { it.slot })
         for (template in repo.templates()) {
             val preview = repo.preview(template.id, 100)
-            assertEquals(5, preview.size)
+            assertEquals(if (template.slot == "A") 5 else 6, preview.size)
+            if (template.slot == "B") {
+                val pair = preview.filter { it.slot.supersetGroupId == "B_SUP_1" }
+                assertEquals(listOf("Face Pull", "Banded Lateral Raise"), pair.map { it.exercise.name })
+                assertTrue(pair.all { it.exercise.scoringMode == Mode.TOTAL_EFFECTIVE_VOLUME })
+            }
             assertTrue(preview.all { it.reps.size == 3 })
             assertTrue(preview.map { it.reps.first() }.distinct().size > 1)
         }
@@ -83,7 +119,7 @@ class RoomTest {
         val template = repo.templates().last()
         val lowRow = dao.find("Low Row (Suspension)")!!.id
         val id = repo.start(template.id, 1, Tier.GREEN, mapOf(1 to lowRow))
-        assertEquals(10, dao.targets(id).size)
+        assertEquals(12, dao.targets(id).size)
         assertEquals(lowRow, dao.targets(id).first().exerciseId)
         assertFailsWith<IllegalArgumentException> { repo.start(template.id, 2, Tier.RED, mapOf(2 to lowRow)) }
         assertNull(dao.existing(template.name, 2))

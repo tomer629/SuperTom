@@ -43,7 +43,8 @@ data class WorkoutTemplateEntity(
 ], indices = [Index("exerciseId")])
 data class WorkoutTemplateExerciseEntity(
     val templateId: Long, val position: Int, val exerciseId: Long, val minReps: Int,
-    val maxReps: Int, val setCount: Int = 3, val style: String = "standard", val targetRpe: Double = 8.0
+    val maxReps: Int, val setCount: Int = 3, val style: String = "standard", val targetRpe: Double = 8.0,
+    val supersetGroupId: String? = null
 )
 
 @Entity(tableName = "preferences", primaryKeys = ["exerciseId", "setIndex"], foreignKeys = [

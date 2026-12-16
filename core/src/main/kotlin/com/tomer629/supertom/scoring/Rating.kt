@@ -25,7 +25,7 @@ data class Rating(val a: Double, val b: Double, val c: Double, val d: Double, va
 private fun output(mode: Mode, work: List<Effort>): Double = when (mode) {
     Mode.E1RM -> work.maxOfOrNull { (it.weightLbs ?: 0.0) * (1 + it.reps!! / 30.0) } ?: 0.0
     Mode.TOTAL_EFFECTIVE_VOLUME -> work.filter { it.rpe == null || it.rpe >= 8.0 }
-        .sumOf { (it.weightLbs ?: 0.0) * it.reps!! }
+        .sumOf { (it.weightLbs?.takeIf { lbs -> lbs > 0 } ?: 1.0) * it.reps!! }
     Mode.BODYWEIGHT_REPS -> if (work.any { it.type == SetType.DROPSET })
         work.sumOf { it.reps!!.toDouble() } else work.maxOfOrNull { it.reps!!.toDouble() } ?: 0.0
 }
