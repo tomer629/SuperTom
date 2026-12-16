@@ -111,7 +111,10 @@ class RoomTest {
             reps = 9, rpe = 9.0, weightLbs = 25.0))
         repo.finish(id, 15)
         assertEquals(28, dao.sets(id).first().restOverrunSeconds)
-        assertEquals(listOf(14, 8, 12), repo.preview(template, 20).first().reps)
+        val next = repo.preview(template, 20).first()
+        assertEquals(listOf(14, 8, 12), next.reps)
+        assertEquals(25.0, next.rules[0].plannedLbs)
+        assertEquals("lb per dumbbell", next.exercise.weightLabel())
     }
 
     @Test fun rampAndSwap() = runBlocking {

@@ -16,7 +16,8 @@ fun activeOverrun(elapsedSeconds: Int, pausedSeconds: Int): Int {
 fun computePasserRating(a: Double, b: Double, c: Double, d: Double) =
     (a.bounded() + b.bounded() + c.bounded() + d.bounded()) / 6 * 100
 
-data class Rating(val a: Double, val b: Double, val c: Double, val d: Double, val penalties: Double = 0.0) {
+data class Rating(val a: Double, val b: Double, val c: Double, val d: Double, val penalties: Double = 0.0,
+                  val prs: Int = 0, val execution: Double? = null, val outputRatio: Double? = null) {
     val score get() = computePasserRating(a, b, c, d)
     val display get() = String.format(Locale.US, "%.1f", score)
     val win get() = score >= 100.0
@@ -73,7 +74,8 @@ fun workoutRating(startMs: Long, lifts: List<Lift>, finisher: Boolean = false): 
         // Center the same linear scale at 1.00 to keep neutral output exactly 1.1875.
         (CAP / 2 + (ratios / lifts.size - 1.0) * 14.84375).bounded(),
         (records * 4.75 / lifts.size).bounded(),
-        (CAP - penalties).bounded(), penalties
+        (CAP - penalties).bounded(), penalties, records - (if (finisher) 1 else 0),
+        execution / lifts.size, ratios / lifts.size
     )
 }
 

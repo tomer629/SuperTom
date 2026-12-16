@@ -39,16 +39,19 @@ class TrainingRepository(private val db: SuperDatabase) {
             require(original == exercise ||
                 original.swapGroupId != null && exercise.swapGroupId == original.swapGroupId)
             val prefs = dao.preferences(exercise.id).associateBy { it.setIndex }
+            val history = history(exercise.id, at)
+            val last = history.firstOrNull { it.work.isNotEmpty() }?.work.orEmpty()
             val rules = List(if (ramp) minOf(2, slot.setCount) else slot.setCount) { index ->
                 val p = prefs[index]
                 RepRule(p?.minReps ?: slot.minReps, p?.maxReps ?: slot.maxReps, p?.reps,
-                    p?.targetRpe ?: slot.targetRpe, p?.plannedLbs)
+                    p?.targetRpe ?: slot.targetRpe, p?.plannedLbs ?: last.getOrNull(index)?.weightLbs?.takeIf { it > 0 })
             }
-            Preview(slot, exercise, rules, suggestReps(exercise.scoringMode, rules, history(exercise.id, at)))
+            Preview(slot, exercise, rules, suggestReps(exercise.scoringMode, rules, history))
         }
     }
 
     suspend fun start(template: Long, at: Long, tier: Tier, swaps: Map<Int, Long> = emptyMap()) = db.write {
+        require(dao.active() == null) { "Finish the active workout first." }
         val selected = templates().single { it.id == template }
         val id = dao.add(WorkoutSessionEntity(templateId = template, seasonProfileId = selected.seasonProfileId,
             title = selected.name, startTimeEpochMs = at, readinessTierAtStart = tier))
@@ -66,6 +69,8 @@ class TrainingRepository(private val db: SuperDatabase) {
         require(dao.session(set.sessionId).endTimeEpochMs == null)
         require(dao.targets(set.sessionId).any { it.exerciseId == set.exerciseId })
         val active = activeOverrun(set.restOverrunSeconds, pausedSeconds)
+        require(dao.sets(set.sessionId).none { it.exerciseId == set.exerciseId &&
+            it.setIndex == set.setIndex && it.id != set.id })
         dao.save(set.copy(restOverrunSeconds = active))
     }
 
@@ -81,7 +86,8 @@ class TrainingRepository(private val db: SuperDatabase) {
         val rating = workoutRating(session.startTimeEpochMs, lifts, finisher)
         dao.update(session.copy(endTimeEpochMs = end, finisherCompleted = finisher, sessionRpe = rpe,
             workoutRating = rating.score, compA = rating.a, compB = rating.b, compC = rating.c,
-            compD = rating.d, pacingPenaltyTotal = rating.penalties))
+            compD = rating.d, pacingPenaltyTotal = rating.penalties, prCount = rating.prs,
+            execution = rating.execution, outputRatio = rating.outputRatio))
         val profile = dao.season(requireNotNull(session.seasonProfileId))
         val slot = dao.templates(profile.id).single { it.id == session.templateId }.slot
         dao.save(profile.copy(nextRotationSlot = if (slot == "A") "B" else "A"))

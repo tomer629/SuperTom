@@ -1,0 +1,104 @@
+package com.tomer629.supertom
+
+import android.content.Intent
+import com.google.gson.JsonParser
+import com.tomer629.supertom.data.local.*
+import com.tomer629.supertom.data.repository.*
+import com.tomer629.supertom.model.Tier
+import com.tomer629.supertom.sync.*
+import java.io.StringWriter
+import java.time.*
+import kotlin.test.*
+import kotlinx.coroutines.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DailyUseTest {
+    private val app get() = RuntimeEnvironment.getApplication() as SuperApp
+    private val home get() = app.home
+    @BeforeTest fun prepare() = runBlocking { home.training.initialize() }
+
+    @Test fun notificationDoneScoresOnceAndPersists() = runBlocking {
+        val intent = Intent(app, BreakReceiver::class.java).setAction("COMPLETED")
+            .putExtra("issued", System.currentTimeMillis()-1)
+        BreakReceiver().onReceive(app, intent)
+        val date = LocalDate.now().toString()
+        withTimeout(5000) { while (home.days.completed(date) == 0) delay(20) }
+        assertEquals(9.9, home.days.day(date)!!.dayScore!!, 0.1)
+        assertEquals(0.0, home.recordBreak(BreakStatus.COMPLETED, System.currentTimeMillis(), intent.getLongExtra("issued",0)))
+        assertEquals(1, home.days.completed(date))
+    }
+
+    @Test fun fiftyMinutesAndSnooze() = runBlocking {
+        val now = LocalDate.now().atTime(8,0).atZone(ZoneId.systemDefault())
+        val today = home.today(now)
+        fun due(mins: Long, log: DeskBreakLogEntity? = null, count: Int = 0) =
+            breakDue(now.plusMinutes(mins), today.settings, today.day, count, 4, log)
+        assertFalse(due(49))
+        assertTrue(due(50))
+        val snooze = DeskBreakLogEntity(dateIso = today.day.dateIso, timestampEpochMs = now.plusMinutes(50)
+            .toInstant().toEpochMilli(), activityName = "Test", verifiedByGarmin = false, status = BreakStatus.SNOOZED)
+        assertFalse(due(79, snooze))
+        assertTrue(due(80, snooze))
+        assertFalse(due(80, count = 4))
+        assertFalse(due(540))
+    }
+
+    @Test fun backupRoundTripFieldsAndSessionCsv() = runBlocking {
+        val id = home.training.start(home.today().template.id, 100, Tier.GREEN)
+        val target = home.train.targets(id).first()
+        home.training.log(WorkoutSetEntity(sessionId=id,exerciseId=target.exerciseId,setIndex=0,reps=12,weightLbs=35.0))
+        home.finish(id, 400)
+        val output = StringWriter()
+        Archive(home.db).export(output)
+        val obj = JsonParser.parseString(output.toString()).asJsonObject
+        assertEquals(3, obj["schemaVersion"].asInt)
+        assertEquals(15, obj["targets"].asJsonArray.size())
+        assertEquals(35.0, obj["work_sets"].asJsonArray.first().asJsonObject["weightLbs"].asDouble)
+        assertEquals(12, obj.size())
+        assertFalse(output.toString().contains("bearer"))
+        val csv = StringWriter()
+        Archive(home.db).export(csv, id, true)
+        assertTrue(csv.toString().contains("Bench Press (Dumbbell)"))
+    }
+
+    @Test fun mappedGarminDay() = runBlocking {
+        val client = Garmin(MemoryVault(), Transport { path, method, _ ->
+            Response(200, when {
+                method == "POST" -> "a.b.c"
+                path.contains("usersummary") -> """{"totalSteps":5432,"moderateIntensityMinutes":3,"vigorousIntensityMinutes":7,"restingHeartRate":55,"bodyBatteryMostRecentValue":95,"averageStressLevel":9}"""
+                path.contains("sleep-service") -> """{"dailySleepDTO":{"sleepTimeSeconds":28800}}"""
+                else -> """{"hrvSummary":{"lastNightAvg":61,"status":"BALANCED"}}"""
+            })
+        })
+        client.configure("sample")
+        client.sync(home, true)
+        val data = home.snapshot()
+        assertEquals(5432, data.steps)
+        assertEquals(17, data.intensityMinutes)
+        assertEquals(61, data.hrvMs)
+        assertEquals(55, data.restingHr)
+        assertEquals(95, data.bodyBattery)
+        assertEquals(9, data.stress)
+        assertEquals(28800, data.sleepSeconds)
+        assertEquals(Tier.GREEN, data.readinessTier)
+    }
+
+    @Test fun replanAndScoreWithSnapshot() = runBlocking {
+        val id = home.training.start(home.today().template.id, System.currentTimeMillis(), Tier.YELLOW)
+        home.change(id, 1, count=2, pins=listOf(13,11))
+        home.change(id, 2, skip=true)
+        home.change(id, 4, swap=home.train.find("Triceps Pushdown")!!.id)
+        val plans = home.plans(home.train.session(id))
+        assertEquals(listOf(13,11), plans.first().targets.map { it.reps })
+        assertTrue(plans[1].skipped)
+        assertEquals("Triceps Pushdown", plans[3].exercise.name)
+        home.finish(id, System.currentTimeMillis())
+        assertNotNull(home.train.session(id).dayDelta)
+        assertNull(home.train.active())
+    }
+}

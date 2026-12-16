@@ -68,7 +68,10 @@ data class WorkoutSessionEntity(
     val readinessTierAtStart: Tier? = null, val finisherCompleted: Boolean = false,
     val sessionRpe: Double? = null, val workoutRating: Double? = null,
     val compA: Double? = null, val compB: Double? = null, val compC: Double? = null,
-    val compD: Double? = null, val pacingPenaltyTotal: Double = 0.0, val description: String? = null
+    val compD: Double? = null, val pacingPenaltyTotal: Double = 0.0, val description: String? = null,
+    val prCount: Int? = null, val dayDelta: Double? = null, val sprint: Boolean? = null,
+    val pausedAt: Long? = null, val pauseTotal: Long? = null, val execution: Double? = null,
+    val outputRatio: Double? = null
 )
 
 @Entity(tableName = "targets", primaryKeys = ["sessionId", "position", "setIndex"], foreignKeys = [
@@ -77,7 +80,7 @@ data class WorkoutSessionEntity(
 ], indices = [Index("exerciseId")])
 data class PlannedSet(
     val sessionId: Long, val position: Int, val exerciseId: Long, val setIndex: Int,
-    val reps: Int, val plannedLbs: Double?, val mode: Mode
+    val reps: Int, val plannedLbs: Double?, val mode: Mode, val skipped: Boolean? = null
 )
 
 @Entity(tableName = "work_sets", indices = [Index("sessionId"), Index("exerciseId")], foreignKeys = [
@@ -100,7 +103,8 @@ data class DailyGarminSnapshotEntity(
     val hrvMs: Int? = null, val restingHr: Int? = null, val sleepSeconds: Int? = null,
     val bodyBattery: Int? = null, val steps: Int, val intensityMinutes: Int, val isRestDay: Boolean,
     val restDayTargetMet: Boolean, val dayScore: Double? = null, val compA: Double? = null,
-    val compB: Double? = null, val compC: Double? = null, val compD: Double? = null
+    val compB: Double? = null, val compC: Double? = null, val compD: Double? = null,
+    val stress: Int? = null, val lastSyncMs: Long? = null, val lastMovementMs: Long? = null
 )
 
 enum class BreakStatus { COMPLETED, SNOOZED, SKIPPED }

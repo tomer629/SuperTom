@@ -13,10 +13,13 @@ android {
         applicationId = namespace
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions.unitTests.isIncludeAndroidResources = true
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -30,6 +33,10 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.material)
     implementation(libs.activity)
+    implementation(libs.work)
+    implementation(libs.gson)
+    implementation(libs.icons)
+    implementation(libs.markdown)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     implementation(libs.coroutines)

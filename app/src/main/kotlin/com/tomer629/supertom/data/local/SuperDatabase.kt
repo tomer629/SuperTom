@@ -10,15 +10,16 @@ import kotlinx.coroutines.flow.Flow
     WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
     WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
     DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
-], version = 2, exportSchema = true)
+], version = 3, exportSchema = true)
 abstract class SuperDatabase : RoomDatabase() {
     abstract fun training(): TrainingDao
     abstract fun days(): DayDao
+    abstract fun archive(): ArchiveDao
 
     companion object {
         fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
             context.applicationContext, "supertom.db"
-        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands).build()
+        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse).build()
     }
 }
 
@@ -45,6 +46,19 @@ interface TrainingDao {
     @Upsert suspend fun save(exercise: ExerciseEntity): Long
     @Insert suspend fun add(session: WorkoutSessionEntity): Long
     @Update suspend fun update(session: WorkoutSessionEntity)
+    @Query("SELECT * FROM sessions WHERE endTimeEpochMs IS NULL ORDER BY startTimeEpochMs DESC LIMIT 1")
+    suspend fun active(): WorkoutSessionEntity?
+    @Query("DELETE FROM sessions WHERE id=:id") suspend fun delete(id: Long)
+    @Query("DELETE FROM targets WHERE sessionId=:id AND position=:position")
+    suspend fun clearTargets(id: Long, position: Int)
+    @Query("SELECT * FROM exercises WHERE swapGroupId=:groupId")
+    suspend fun alternatives(groupId: Long): List<ExerciseEntity>
+    @Query("SELECT * FROM sessions WHERE endTimeEpochMs IS NOT NULL ORDER BY startTimeEpochMs DESC")
+    suspend fun completed(): List<WorkoutSessionEntity>
+    @Query("""SELECT w.*,s.startTimeEpochMs AS started FROM work_sets w JOIN sessions s ON s.id=w.sessionId
+        WHERE w.exerciseId=:id AND s.isHistoricalImport=1 AND w.setType!='WARMUP'
+        ORDER BY s.startTimeEpochMs DESC""")
+    suspend fun imported(id: Long): List<HistoryRow>
     @Query("SELECT * FROM sessions WHERE id=:id") suspend fun session(id: Long): WorkoutSessionEntity
     @Query("SELECT * FROM sessions WHERE title=:title AND startTimeEpochMs=:start")
     suspend fun existing(title: String, start: Long): WorkoutSessionEntity?
@@ -70,6 +84,10 @@ interface DayDao {
     @Upsert suspend fun save(snapshot: DailyGarminSnapshotEntity)
     @Query("SELECT * FROM daily WHERE dateIso=:date") suspend fun day(date: String): DailyGarminSnapshotEntity?
     @Upsert suspend fun save(log: DeskBreakLogEntity)
+    @Query("SELECT * FROM breaks WHERE dateIso=:date ORDER BY timestampEpochMs DESC,id DESC LIMIT 1")
+    suspend fun latest(date: String): DeskBreakLogEntity?
+    @Query("SELECT * FROM daily ORDER BY dateIso DESC") suspend fun all(): List<DailyGarminSnapshotEntity>
+    @Query("SELECT MAX(lastSyncMs) FROM daily") suspend fun lastSync(): Long?
     @Query("SELECT count(*) FROM breaks WHERE dateIso=:date AND status='COMPLETED'")
     suspend fun completed(date: String): Int
     @Query("""SELECT max(workoutRating) FROM sessions WHERE startTimeEpochMs>=:start

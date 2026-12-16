@@ -1,6 +1,7 @@
 package com.tomer629.supertom
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -19,7 +20,90 @@ class VerificationTest {
         }
     }
 
+    private fun capture(name: String) {
+        val image = screen.onRoot().captureToImage().asAndroidBitmap()
+        java.io.File("build/reports/$name.png").apply {
+            parentFile?.mkdirs()
+            outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp")
+    @Test fun phoneLayout() {
+        awaitText("History")
+        screen.waitUntil(8000) {
+            screen.onAllNodesWithText("DESK BREAKS", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.onNodeWithText("DESK BREAKS", substring = true).assertIsDisplayed()
+        val app = screen.activity.application as SuperApp
+        kotlinx.coroutines.runBlocking {
+            app.home.refresh { it.copy(steps = 5200, readinessScoreNormalized = 2.2, hrvMs = 64, sleepSeconds = 29520) }
+            repeat(2) { app.home.recordBreak(com.tomer629.supertom.data.local.BreakStatus.COMPLETED, System.currentTimeMillis()) }
+            app.changed()
+        }
+        awaitText("HRV 64 ms   •   Sleep 8.2 h")
+        screen.onNodeWithContentDescription("Day Score").performTouchInput { longClick() }
+        screen.onNodeWithText("Rest day target met").performClick()
+        awaitText("DAILY WIN")
+        capture("home-preview")
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h470dp")
+    @Test fun compactPhone() {
+        screen.waitUntil(15000) {
+            screen.onAllNodesWithText("DESK BREAKS", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.onNodeWithText("DESK BREAKS", substring = true).assertIsDisplayed()
+        capture("compact")
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+
+    @Config(qualifiers = "w412dp-h915dp")
+    @Test fun todayThroughBoxScore() {
+        awaitText("History")
+        screen.waitUntil(15000) {
+            screen.onAllNodesWithText("Start Free-Form").fetchSemanticsNodes().isNotEmpty() ||
+                screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty())
+            screen.onNodeWithText("Snooze 30m").assertIsDisplayed().performClick()
+        awaitText("Start Free-Form")
+        capture("today")
+        screen.onNodeWithText("Start Free-Form").assertIsDisplayed().performClick()
+        awaitText("Bench Press (Dumbbell)")
+        screen.onNodeWithText("Bench Press (Dumbbell)").performClick()
+        awaitText("lb per dumbbell")
+        capture("active")
+        screen.onAllNodesWithText("✓")[0].performClick()
+        awaitText("1/3 SETS")
+        screen.onNodeWithText("Finish").performClick()
+        screen.onNodeWithText("Finish and score").performClick()
+        awaitText("Done - Return to Today")
+        awaitText("0 clock overruns  •  4 skipped")
+        capture("score")
+        screen.onNodeWithText("Done - Return to Today").performScrollTo().performClick()
+        awaitText("History")
+        screen.onNodeWithText("History").performClick()
+        awaitText("Push + Quads + Core")
+        screen.onNodeWithText("Push + Quads + Core").performClick()
+        awaitText("Share Box Score")
+        screen.onNodeWithText("Done - Return to Today").performScrollTo().performClick()
+        awaitText("History")
+        screen.onNodeWithText("History").performClick()
+        awaitText("Push + Quads + Core")
+        screen.onNodeWithText("Push + Quads + Core").performTouchInput { longClick() }
+        screen.onNodeWithText("Export CSV").assertExists()
+        screen.onNodeWithText("Delete session").assertExists()
+    }
+
     @Test fun previewAndCustomize() {
+        awaitText("Settings")
+        screen.onNodeWithText("Settings").performClick()
+        awaitText("Smart Reps")
+        screen.onNodeWithText("Smart Reps").performClick()
         awaitText("Bench Press (Dumbbell)")
         screen.onAllNodesWithText("+")[0].performClick()
         awaitText("Reset")

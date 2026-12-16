@@ -9,6 +9,17 @@ fun ExerciseEntity.weightLabel() = when (equipmentType) {
     else -> "Weight (lb)"
 }
 
+val dailyUse = Migration(2, 3) { db ->
+    for (field in listOf("prCount INTEGER", "dayDelta REAL", "sprint INTEGER", "pausedAt INTEGER",
+        "pauseTotal INTEGER", "execution REAL", "outputRatio REAL")) {
+        db.execSQL("ALTER TABLE sessions ADD COLUMN $field")
+    }
+    db.execSQL("ALTER TABLE targets ADD COLUMN skipped INTEGER")
+    for (field in listOf("stress", "lastSyncMs", "lastMovementMs")) {
+        db.execSQL("ALTER TABLE daily ADD COLUMN $field INTEGER")
+    }
+}
+
 // Leave the old compound exercise intact for completed and in-progress sessions.
 val splitBands = Migration(1, 2) { db ->
     db.execSQL("ALTER TABLE slots ADD COLUMN supersetGroupId TEXT")

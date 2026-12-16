@@ -10,7 +10,9 @@ named SuperTom is a different app. Do not attach that remote here.
 - app/src/main/kotlin/com/tomer629/supertom contains the Android app.
 - data/local holds the Room schema, DAOs and Winter Indoor seed.
 - data/repository persists plans, workout history, day scores and imports.
-- sensor contains the mock HR implementation. MainActivity is the verification shell.
+- ui contains Today, Workout, History, Box Score, Settings and shared Compose controls.
+- sensor provides simulated HR. sync handles Garmin, WorkManager and notification actions.
+- update handles public releases, APK verification, backup and PackageInstaller.
 - app/schemas holds generated schemas. Commit changes and provide migrations.
 - .github/workflows/release-apk.yml verifies builds and handles tagged releases.
 
@@ -21,7 +23,7 @@ On Tom's PC in PowerShell, if JAVA_HOME and ANDROID_HOME are unset:
 
     $env:JAVA_HOME = "$env:LOCALAPPDATA\Android\jdk\jdk-17.0.21.1+2"
     $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-    .\gradlew.bat testDebugUnitTest
+    .\gradlew.bat clean testDebugUnitTest assembleDebug --no-build-cache
     .\gradlew.bat assembleDebug lintDebug
     .\gradlew.bat assembleRelease
 
@@ -40,5 +42,8 @@ The debug APK is in app/build/outputs/apk/debug/app-debug.apk.
 - A workout's target snapshot stays fixed regardless of later preference changes.
 - Keep imported history available for reference and out of active scoring.
 - Use synthetic test data. Keep health exports, local settings and keys out of Git.
-- Limit Milestone 1 UI to local verification. No real BLE, Garmin or installer.
+- Explicit plan edits apply before the first logged set. Keep skipped targets in scoring.
+- Use only mock HR in Milestone 2. BLE, foreground BLE service and voice stay deferred.
+- For releases, increment versionCode and match versionName to the tag without the leading v.
+- Updates require a signed APK with matching package and certificate. Never commit signing material.
 - Run tests and check the APK before reporting success.
