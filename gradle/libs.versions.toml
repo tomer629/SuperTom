@@ -1,0 +1,27 @@
+[versions]
+agp = "9.5.0"
+kotlin = "2.5.0"
+room = "3.0.3"
+compose = "2026.11.01"
+ksp = "2.3.15"
+coroutines = "1.10.2"
+
+[plugins]
+android = { id = "com.android.application", version.ref = "agp" }
+jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
+material = { module = "androidx.compose.material3:material3" }
+compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
+activity = { module = "androidx.activity:activity-compose", version = "1.12.4" }
+room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "room" }
+robolectric = { module = "org.robolectric:robolectric", version = "4.16.1" }
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+junit = { module = "junit:junit", version = "4.13.2" }
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+csv = { module = "org.apache.commons:commons-csv", version = "1.14.1" }

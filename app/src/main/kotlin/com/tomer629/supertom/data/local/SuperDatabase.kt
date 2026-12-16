@@ -1,0 +1,80 @@
+package com.tomer629.supertom.data.local
+
+import android.content.Context
+import androidx.room3.*
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import kotlinx.coroutines.flow.Flow
+
+@Database(entities = [
+    SeasonProfileEntity::class, AppSettingsEntity::class, ExerciseEntity::class,
+    WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
+    WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
+    DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
+], version = 1)
+abstract class SuperDatabase : RoomDatabase() {
+    abstract fun training(): TrainingDao
+    abstract fun days(): DayDao
+
+    companion object {
+        fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
+            context.applicationContext, "supertom.db"
+        ).setDriver(AndroidSQLiteDriver()).build()
+    }
+}
+
+@Dao
+interface TrainingDao {
+    @Query("SELECT * FROM settings WHERE id=1") suspend fun settings(): AppSettingsEntity?
+    @Query("SELECT * FROM settings WHERE id=1") fun watchSettings(): Flow<AppSettingsEntity?>
+    @Upsert suspend fun save(settings: AppSettingsEntity)
+    @Query("SELECT * FROM seasons WHERE id=:id") suspend fun season(id: Long): SeasonProfileEntity
+    @Upsert suspend fun save(profile: SeasonProfileEntity): Long
+    @Query("SELECT * FROM templates WHERE seasonProfileId=:season ORDER BY slot")
+    suspend fun templates(season: Long): List<WorkoutTemplateEntity>
+    @Insert suspend fun add(template: WorkoutTemplateEntity): Long
+    @Query("SELECT * FROM slots WHERE templateId=:template ORDER BY position")
+    suspend fun slots(template: Long): List<WorkoutTemplateExerciseEntity>
+    @Upsert suspend fun save(slot: WorkoutTemplateExerciseEntity)
+    @Upsert suspend fun save(pref: SetPreference)
+    @Query("SELECT * FROM preferences WHERE exerciseId=:exercise")
+    suspend fun preferences(exercise: Long): List<SetPreference>
+    @Query("SELECT * FROM exercises WHERE id=:id") suspend fun exercise(id: Long): ExerciseEntity
+    @Query("SELECT * FROM exercises WHERE name=:name COLLATE NOCASE")
+    suspend fun find(name: String): ExerciseEntity?
+    @Query("SELECT * FROM exercises WHERE needsReview=1") suspend fun unreviewed(): List<ExerciseEntity>
+    @Upsert suspend fun save(exercise: ExerciseEntity): Long
+    @Insert suspend fun add(session: WorkoutSessionEntity): Long
+    @Update suspend fun update(session: WorkoutSessionEntity)
+    @Query("SELECT * FROM sessions WHERE id=:id") suspend fun session(id: Long): WorkoutSessionEntity
+    @Query("SELECT * FROM sessions WHERE title=:title AND startTimeEpochMs=:start")
+    suspend fun existing(title: String, start: Long): WorkoutSessionEntity?
+    @Insert suspend fun add(target: PlannedSet)
+    @Query("SELECT * FROM targets WHERE sessionId=:id ORDER BY position, setIndex")
+    suspend fun targets(id: Long): List<PlannedSet>
+    @Upsert suspend fun save(set: WorkoutSetEntity)
+    @Query("SELECT * FROM work_sets WHERE sessionId=:id ORDER BY id")
+    suspend fun sets(id: Long): List<WorkoutSetEntity>
+
+    @Query("""SELECT w.*, s.startTimeEpochMs AS started FROM work_sets w
+        JOIN sessions s ON s.id=w.sessionId
+        WHERE w.exerciseId=:exercise AND s.startTimeEpochMs < :before
+        AND s.endTimeEpochMs IS NOT NULL AND (:imports OR s.isHistoricalImport=0)
+        ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
+    suspend fun history(exercise: Long, before: Long, imports: Boolean): List<HistoryRow>
+}
+
+data class HistoryRow(@Embedded val set: WorkoutSetEntity, val started: Long)
+
+@Dao
+interface DayDao {
+    @Upsert suspend fun save(snapshot: DailyGarminSnapshotEntity)
+    @Query("SELECT * FROM daily WHERE dateIso=:date") suspend fun day(date: String): DailyGarminSnapshotEntity?
+    @Upsert suspend fun save(log: DeskBreakLogEntity)
+    @Query("SELECT count(*) FROM breaks WHERE dateIso=:date AND status='COMPLETED'")
+    suspend fun completed(date: String): Int
+    @Query("""SELECT max(workoutRating) FROM sessions WHERE startTimeEpochMs>=:start
+        AND startTimeEpochMs<:end AND isHistoricalImport=0""")
+    suspend fun best(start: Long, end: Long): Double?
+    @Query("SELECT avg(restingHr) FROM daily WHERE dateIso BETWEEN :fromDate AND :toDate")
+    suspend fun resting(fromDate: String, toDate: String): Double?
+}

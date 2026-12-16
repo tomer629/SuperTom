@@ -1,0 +1,122 @@
+package com.tomer629.supertom
+
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.tomer629.supertom.data.local.*
+import com.tomer629.supertom.data.repository.*
+import com.tomer629.supertom.model.*
+import com.tomer629.supertom.scoring.CAP
+import java.time.*
+import kotlin.test.*
+import kotlinx.coroutines.runBlocking
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], manifest = Config.NONE)
+class RoomTest {
+    private lateinit var db: SuperDatabase
+    private lateinit var repo: TrainingRepository
+    private val dao get() = db.training()
+
+    @BeforeTest fun open() {
+        db = Room.inMemoryDatabaseBuilder<SuperDatabase>(RuntimeEnvironment.getApplication())
+            .setDriver(AndroidSQLiteDriver()).build()
+        repo = TrainingRepository(db)
+        runBlocking { repo.initialize() }
+    }
+
+    @AfterTest fun close() = db.close()
+
+    @Test fun seedIsIdempotent() = runBlocking {
+        repo.configure(dao.settings()!!.copy(displayName = "TOM"))
+        repo.initialize()
+        assertEquals("TOM", dao.settings()!!.displayName)
+        assertEquals(listOf("A", "B"), repo.templates().map { it.slot })
+        for (template in repo.templates()) {
+            val preview = repo.preview(template.id, 100)
+            assertEquals(5, preview.size)
+            assertTrue(preview.all { it.reps.size == 3 })
+            assertTrue(preview.map { it.reps.first() }.distinct().size > 1)
+        }
+    }
+
+    @Test fun immutablePlanAndRotation() = runBlocking {
+        val template = repo.templates().first()
+        val exercise = dao.slots(template.id).first().exerciseId
+        repo.customize(SetPreference(exercise, 0, reps = 14))
+        val id = repo.start(template.id, 10, Tier.RED)
+        repo.customize(SetPreference(exercise, 0, reps = 6))
+        val plan = dao.targets(id)
+        assertEquals(14, plan.first().reps)
+        assertEquals(15, plan.size)
+        plan.forEach {
+            repo.log(WorkoutSetEntity(sessionId = id, exerciseId = it.exerciseId,
+                setIndex = it.setIndex, weightLbs = 20.0, reps = it.reps, rpe = 7.0))
+        }
+        val rating = repo.finish(id, 20)
+        assertEquals("99.0", rating.display)
+        assertEquals(rating.score, dao.session(id).workoutRating)
+        assertEquals("B", dao.season(template.seasonProfileId).nextRotationSlot)
+        assertEquals(6, repo.preview(template.id, 22).first().reps.first())
+        assertFailsWith<IllegalArgumentException> { repo.finish(id, 23) }
+        Unit
+    }
+
+    @Test fun nextPlanLearnsFromSavedSets() = runBlocking {
+        val template = repo.templates().first().id
+        val id = repo.start(template, 10, Tier.GREEN)
+        val exercise = dao.targets(id).first().exerciseId
+        repo.log(WorkoutSetEntity(sessionId = id, exerciseId = exercise, setIndex = 0,
+            reps = 13, rpe = 7.0, weightLbs = 25.0, restOverrunSeconds = 80), pausedSeconds = 52)
+        repo.log(WorkoutSetEntity(sessionId = id, exerciseId = exercise, setIndex = 1,
+            reps = 9, rpe = 9.0, weightLbs = 25.0))
+        repo.finish(id, 15)
+        assertEquals(28, dao.sets(id).first().restOverrunSeconds)
+        assertEquals(listOf(14, 8, 12), repo.preview(template, 20).first().reps)
+    }
+
+    @Test fun rampAndSwap() = runBlocking {
+        repo.configure(dao.settings()!!.copy(rampInTwoSetMode = true))
+        val template = repo.templates().last()
+        val lowRow = dao.find("Low Row (Suspension)")!!.id
+        val id = repo.start(template.id, 1, Tier.GREEN, mapOf(1 to lowRow))
+        assertEquals(10, dao.targets(id).size)
+        assertEquals(lowRow, dao.targets(id).first().exerciseId)
+        assertFailsWith<IllegalArgumentException> { repo.start(template.id, 2, Tier.RED, mapOf(2 to lowRow)) }
+        assertNull(dao.existing(template.name, 2))
+    }
+
+    @Test fun importTwiceAndExcludeFromLiveHistory() = runBlocking {
+        val data = """Title,start_time,end_time,exercise_title,set_index,set_type,weight_lbs,reps
+            |A,"1 Oct 2026, 19:29","1 Oct 2026, 20:00",Pull Up,0,normal,,8
+            |A,"1 Oct 2026, 19:29","1 Oct 2026, 20:00",Ring Dips,0,normal,,9""".trimMargin()
+        val importer = HevyRepository(db)
+        assertEquals(2, importer.load(data.reader(), ZoneOffset.UTC).setsImported)
+        val again = importer.load(data.reader(), ZoneOffset.UTC)
+        assertEquals(1, again.duplicatesSkipped)
+        assertEquals(0, again.setsImported)
+        val id = dao.find("Pull Up")!!.id
+        assertTrue(dao.history(id, Long.MAX_VALUE, false).isEmpty())
+        val row = dao.history(id, Long.MAX_VALUE, true).single()
+        assertTrue(dao.session(row.set.sessionId).isHistoricalImport)
+        assertEquals("Ring Dips", dao.unreviewed().single().name)
+    }
+
+    @Test fun dailyScoreAndCues() = runBlocking {
+        val days = DayRepository(db)
+        val date = "2026-10-01"
+        repeat(5) {
+            days.log(DeskBreakLogEntity(dateIso = date, timestampEpochMs = it.toLong(),
+                activityName = "Walk", verifiedByGarmin = false,
+                status = if (it == 0) BreakStatus.SNOOZED else BreakStatus.COMPLETED))
+        }
+        val rating = days.score(DailyGarminSnapshotEntity(date, Tier.GREEN, CAP, restingHr = 65,
+            steps = 6000, intensityMinutes = 0, isRestDay = true, restDayTargetMet = true))
+        assertEquals("158.3", rating.display)
+        assertEquals(rating.score, db.days().day(date)!!.dayScore)
+        assertEquals(Cues(125, 113), days.cues(LocalDate.parse(date)))
+    }
+}

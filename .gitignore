@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+*.iml
+*.csv
+*.tsv
+*.jks
+*.keystore
+keystore.properties
+local.properties
+.env*
+*.apk
+*.log
+ui_mockups.jpeg
+MILESTONE_1_SPEC.md
