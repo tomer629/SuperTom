@@ -99,6 +99,25 @@ class VerificationTest {
         screen.onNodeWithText("Delete session").assertExists()
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp")
+    @Test fun garminGuideFromTodayAndSettings() {
+        awaitText("Connect Garmin")
+        screen.onNodeWithText("Connect Garmin").performClick()
+        screen.onNodeWithText("Connect your Garmin").assertIsDisplayed()
+        screen.onNodeWithText("Watch pairing help").assertExists()
+        screen.onNodeWithText("Open Garmin key page").assertExists()
+        screen.onNodeWithText("Test & Sync Now").assertIsNotEnabled()
+        capture("garmin-guide")
+        screen.onNode(hasSetTextAction()).performScrollTo().performTextInput("sample-only")
+        screen.onNodeWithText("Test & Sync Now").performScrollTo().assertIsEnabled()
+        screen.onNodeWithText("Close").performClick()
+        screen.onNodeWithText("Settings").performClick()
+        awaitText("Connect Garmin")
+        screen.onNodeWithText("Connect Garmin").performScrollTo().performClick()
+        screen.onNodeWithText("Connect your Garmin").assertIsDisplayed()
+    }
+
     @Test fun previewAndCustomize() {
         awaitText("Settings")
         screen.onNodeWithText("Settings").performClick()
