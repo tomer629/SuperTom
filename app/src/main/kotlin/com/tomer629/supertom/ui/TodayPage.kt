@@ -75,10 +75,15 @@ fun TodayPage(screen: Screen, data: Today) {
                     Icon(Icons.Default.Refresh, "Sync Garmin", tint = Cyan)
                 }
             }
-            Row(Modifier.fillMaxWidth().background(tint.copy(.08f), Shape).clickable { screen.tab = 2 }
+            Row(Modifier.fillMaxWidth().background(tint.copy(.08f), Shape).clickable { screen.modal = "garmin" }
                 .padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label(if (screen.syncing) "●  SYNCING" else if (connected) "●  GARMIN" else "●  OFFLINE",
-                    if (connected) Mint else Muted, Modifier.weight(1f))
+                val status = when {
+                    screen.syncing -> "Syncing…"
+                    !screen.configured -> "Connect Garmin"
+                    connected -> "●  Garmin synced"
+                    else -> "Garmin offline"
+                }
+                Label(status, if (connected) Mint else Cyan, Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
                     Label("READINESS   ${day.readinessTier}", tint)
                     Label("HRV ${day.hrvMs ?: "—"} ms   •   Sleep ${day.sleepSeconds?.div(3600.0).fmt()} h")

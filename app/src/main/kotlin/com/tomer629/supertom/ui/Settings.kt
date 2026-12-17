@@ -27,7 +27,8 @@ import kotlinx.coroutines.*
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import android.widget.TextView
@@ -44,7 +45,6 @@ fun Settings(screen: Screen, data: Today) {
     val config = data.settings
     val context = LocalContext.current
     var name by remember(config.displayName) { mutableStateOf(config.displayName) }
-    var key by remember { mutableStateOf("") }
     var age by remember { mutableStateOf(config.userAge?.toString().orEmpty()) }
     var max by remember { mutableStateOf(config.maxHrOverride?.toString().orEmpty()) }
     var start by remember { mutableStateOf(config.workdayStartHour.toString()) }
@@ -108,6 +108,14 @@ fun Settings(screen: Screen, data: Today) {
             }) { Text("Enable desk-break reminders") }
         }
         Panel {
+            Label("GARMIN CONNECT", Mint)
+            Label("Last sync   " + (data.lastSync?.let { stamp(it) } ?: "Never"))
+            Button({ screen.modal = "garmin" }) {
+                Text(if (screen.configured) "Manage Garmin" else "Connect Garmin")
+            }
+            Label("SuperTom estimates readiness from available sleep, HRV status, Body Battery and stress. Without data, readiness starts at zero.")
+        }
+        Panel {
             Label("TODAY   /   MANUAL ENTRY", Cyan)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Entry("Ready 0–2.375", ready, { ready = it }, Modifier.weight(1f), true)
@@ -124,21 +132,6 @@ fun Settings(screen: Screen, data: Today) {
             }
         }
         Panel {
-            Label("GARMIN PERSONAL API", Mint)
-            Label("Last sync   " + (data.lastSync?.let { stamp(it) } ?: "Never"))
-            Label("Readiness is estimated from available sleep, HRV status, Body Battery and stress. Without data, readiness starts at zero. Tap the sync button to refresh.")
-            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                label = { Text(if (screen.configured) "Replace saved key" else "Personal API key") }, singleLine = true)
-            Button({ screen.sync(key); key = "" }, enabled = !screen.syncing && (screen.configured || key.isNotBlank())) {
-                Text(if (screen.syncing) "Syncing…" else "Test & Sync Now")
-            }
-            if (screen.configured) TextButton({
-                screen.runTask { screen.app.garmin.configure(null); key = "" }
-            }, enabled = !screen.syncing) { Text("Forget key") }
-        }
-        Panel {
             Label("DATA & IMPORT", Cyan)
             Label("Hevy weights use pounds per dumbbell. Backups include health data and exclude Garmin keys.")
             OutlinedButton({ pick.launch(arrayOf("*/*")) }) { Text("Import Hevy CSV/TSV") }
@@ -146,11 +139,74 @@ fun Settings(screen: Screen, data: Today) {
         }
         Panel {
             Label("APP UPDATES    /    v${BuildConfig.VERSION_NAME}")
+            Label("SuperTom checks GitHub at launch. You choose when to update. Android may ask for confirmation.")
             screen.release?.let { release ->
                 Button({ screen.modal = "update" }) { Text("Update available   ${release.tag}") }
             }
             OutlinedButton({ screen.checkUpdates(true) }) { Text("Check for Updates") }
         }
+    }
+}
+
+@Composable
+fun GarminSetup(screen: Screen) {
+    val context = LocalContext.current
+    var key by remember { mutableStateOf("") }
+    fun open(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+        } catch (_: android.content.ActivityNotFoundException) {
+            screen.toast("Open connect.garmin.com in a browser")
+        }
+    }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Title("Connect your Garmin", Modifier.weight(1f))
+            TextButton({ screen.modal = null }) { Text("Close") }
+        }
+        GarminInstructions(screen, key, { key = it }, ::open)
+    }
+}
+
+@Composable
+private fun GarminInstructions(screen: Screen, key: String, onKey: (String) -> Unit, open: (String) -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Your watch syncs to Garmin Connect. SuperTom reads your data from that account.")
+        Label("1   •   Sync your watch", Mint)
+        Text("In the Garmin Connect phone app, open More, then Garmin Devices. If your watch is missing, tap Add Device. Sync it there first.")
+        TextButton({ open("https://support.garmin.com/en-US/?faq=nvCECLZzFu7UzXdBlDlVY5") }) {
+            Text("Watch pairing help")
+        }
+        Label("2   •   Create a Personal API key", Mint)
+        Text("Use the same Garmin account on the web. Open Profile & Account, Settings, then Personal API Key. Select Create Key, choose an expiry and copy the key. Garmin shows it once.")
+        OutlinedButton({ open("https://connect.garmin.com/app/settings/personalApiToken") }) {
+            Text("Open Garmin key page")
+        }
+        Label("3   •   Link your account", Mint)
+        Text("Paste only the key below. SuperTom encrypts it on this phone. Never share it in chat.")
+        OutlinedTextField(key, onKey, Modifier.fillMaxWidth(),
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            label = { Text(if (screen.configured) "Replace saved key" else "Personal API key") },
+            enabled = !screen.syncing, singleLine = true)
+        Button({ screen.sync(key); onKey("") }, enabled = !screen.syncing && (screen.configured || key.isNotBlank())) {
+            Text(if (screen.syncing) "Syncing…" else "Test & Sync Now")
+        }
+        screen.syncResult?.let { Label(it, if (screen.app.status.getBoolean("offline", false)) Amber else Mint) }
+        Label("Last sync   " + (screen.today?.lastSync?.let { stamp(it) } ?: "Never"))
+        Text("Compare today’s steps with Garmin Connect. Live workout heart rate is simulated until Milestone 3.")
+        if (screen.configured) TextButton({
+            screen.runTask {
+                screen.app.garmin.configure(null)
+                screen.app.status.edit {
+                    remove("morning")
+                    remove("offline")
+                }
+                screen.syncResult = null
+                onKey("")
+            }
+        }, enabled = !screen.syncing) { Text("Forget key") }
     }
 }
 
@@ -172,6 +228,8 @@ fun UpdateDialog(screen: Screen) {
     DialogCard("Update ${release.tag}", { if (!screen.busy) screen.modal = null }) {
         AndroidView(factory = { TextView(it).apply { setTextColor(android.graphics.Color.WHITE) } },
             update = { renderer.setMarkdown(it, release.notes.ifBlank { "No release notes" }) })
+        Label("Source: github.com/tomer629/SuperTom")
+        Label("The APK checksum, signing certificate and version must match before SuperTom backs up your data and requests installation.")
         if (release.asset == null) Text("No signed release APK available.")
         else if (screen.busy) {
             LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
@@ -179,7 +237,7 @@ fun UpdateDialog(screen: Screen) {
         } else Button({
             if (context.packageManager.canRequestPackageInstalls()) begin()
             else permission.launch(Intent(AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")))
+                "package:${context.packageName}".toUri()))
         }) { Text("Back up and install") }
     }
 }

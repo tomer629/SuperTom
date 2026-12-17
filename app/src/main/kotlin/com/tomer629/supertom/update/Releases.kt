@@ -6,16 +6,60 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.tomer629.supertom.*
 import com.tomer629.supertom.data.repository.Archive
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.*
 
 private const val REPO = "tomer629/SuperTom"
-data class Release(val tag: String, val notes: String, val asset: String?, val size: Long)
+private const val APK_NAME = "SuperTom-release.apk"
+private const val MAX_BYTES = 300_000_000L
+data class Release(val tag: String, val notes: String, val asset: String?, val size: Long, val sha256: String?)
+
+internal fun parseRelease(data: JsonObject, installed: String): Release? {
+    val tag = data["tag_name"]?.asString ?: throw UpdateError("Missing version tag")
+    if (data["draft"]?.asBoolean == true || data["prerelease"]?.asBoolean == true ||
+        !newer(tag, installed)) return null
+    val notes = data["body"]?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+    val files = data.getAsJsonArray("assets").map { it.asJsonObject }
+        .filter { it["name"]?.asString == APK_NAME }
+    if (files.isEmpty()) return Release(tag, notes, null, 0, null)
+    val asset = files.singleOrNull() ?: throw UpdateError("Ambiguous release assets")
+    val url = "https://github.com/$REPO/releases/download/$tag/$APK_NAME"
+    if (asset["browser_download_url"]?.asString != url || asset["state"]?.asString != "uploaded")
+        throw UpdateError("Unexpected release source or incomplete upload")
+    val size = asset["size"]?.asLong ?: 0L
+    if (size !in 1..MAX_BYTES) throw UpdateError("Unexpected APK size")
+    val digest = asset["digest"]?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+    if (!digest.matches(Regex("sha256:[a-fA-F0-9]{64}")))
+        throw UpdateError("Missing release checksum. Update stopped.")
+    return Release(tag, notes, url, size, digest.substringAfter(':').lowercase())
+}
+
+internal suspend fun verifiedCopy(release: Release, input: InputStream, out: OutputStream, progress: (Float) -> Unit) {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val n = input.read(buffer)
+        if (n < 0) break
+        total += n
+        if (total > release.size) throw UpdateError("APK exceeds the published size")
+        digest.update(buffer, 0, n)
+        out.write(buffer, 0, n)
+        progress(total.toFloat() / release.size)
+    }
+    if (total != release.size || digest.digest().toHexString() != release.sha256)
+        throw UpdateError("The download does not match the published APK. Update stopped.")
+}
 
 fun newer(tag: String, installed: String): Boolean {
     fun parts(version: String): List<Int>? {
@@ -43,25 +87,16 @@ suspend fun latest(): Release? = withContext(Dispatchers.IO) {
     try {
         if (conn.responseCode != 200) throw UpdateError("No public release available (HTTP ${conn.responseCode})")
         val data = conn.inputStream.bufferedReader().use { JsonParser.parseReader(it).asJsonObject }
-        val tag = data["tag_name"].asString
-        if (!newer(tag, BuildConfig.VERSION_NAME)) return@withContext null
-        val asset = data.getAsJsonArray("assets").map { it.asJsonObject }.firstOrNull {
-            val name = it["name"].asString.lowercase()
-            name.endsWith(".apk") && "unsigned" !in name && "debug" !in name
-        }
-        val link = asset?.get("browser_download_url")?.asString
-        if (link != null && !link.startsWith("https://github.com/$REPO/releases/download/$tag/"))
-            throw UpdateError("Release asset belongs to a different repository")
-        Release(tag, data["body"]?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
-            link, asset?.get("size")?.asLong ?: 0)
+        parseRelease(data, BuildConfig.VERSION_NAME)
     } finally { conn.disconnect() }
 }
 
 private suspend fun download(release: Release, file: File, progress: (Float) -> Unit) {
     var url = URL(requireNotNull(release.asset))
-    if (release.size !in 1..300_000_000L) throw UpdateError("Unexpected APK size")
+    if (release.size !in 1..MAX_BYTES || release.sha256 == null) throw UpdateError("Unverified release")
     repeat(5) {
-        require(url.protocol == "https" && url.host in setOf("github.com", "release-assets.githubusercontent.com",
+        require(url.protocol == "https" && url.userInfo == null && url.port in setOf(-1, 443) &&
+            url.host in setOf("github.com", "release-assets.githubusercontent.com",
             "objects.githubusercontent.com", "github-releases.githubusercontent.com"))
         val conn = connect(url)
         try {
@@ -71,20 +106,7 @@ private suspend fun download(release: Release, file: File, progress: (Float) -> 
             }
             if (conn.responseCode != 200) throw UpdateError("APK download failed")
             conn.inputStream.use { input ->
-                file.outputStream().use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        total += n
-                        require(total <= release.size)
-                        out.write(buffer, 0, n)
-                        progress(total.toFloat() / release.size)
-                    }
-                    check(total == release.size)
-                }
+                file.outputStream().use { out -> verifiedCopy(release, input, out, progress) }
             }
             return
         } finally { conn.disconnect() }
@@ -107,9 +129,8 @@ suspend fun install(app: SuperApp, release: Release, progress: (Float) -> Unit) 
             update.longVersionCode <= current.longVersionCode || update.versionName != release.tag.removePrefix("v"))
             throw UpdateError("Incompatible APK. Check the signing key, package and version.")
         val dir = app.getExternalFilesDir("backups") ?: throw UpdateError("Backup storage unavailable")
-        val backup = File(dir, "SuperTom-${System.currentTimeMillis()}.json")
-        backup.bufferedWriter().use { Archive(app.home.db).export(it) }
-        check(backup.length() > 0)
+        saveUpdateBackup(dir) { Archive(app.home.db).export(it) }
+        currentCoroutineContext().ensureActive()
         val installer = manager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
@@ -144,6 +165,8 @@ class InstallReceiver : BroadcastReceiver() {
                 context.startActivity(prompt.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
+            PackageInstaller.STATUS_FAILURE_BLOCKED ->
+                Toast.makeText(context, "Android blocked the update. Keep Play Protect enabled.", Toast.LENGTH_LONG).show()
             else -> Toast.makeText(context, "Update canceled or failed", Toast.LENGTH_LONG).show()
         }
     }

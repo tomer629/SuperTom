@@ -59,6 +59,7 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
     var modal by mutableStateOf<String?>(null)
     var release by mutableStateOf<Release?>(null)
     var syncing by mutableStateOf(false)
+    var syncResult by mutableStateOf<String?>(null)
     var configured by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var version by mutableIntStateOf(0)
@@ -96,21 +97,24 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
     fun sync(key: String? = null) {
         if (syncing) return
         if (!configured && key.isNullOrBlank()) {
-            tab = 2
-            toast("Add a Garmin key or enter readiness and steps manually")
+            modal = "garmin"
             return
         }
         syncing = true
+        syncResult = null
         scope.launch {
             try {
                 if (!key.isNullOrBlank()) app.garmin.configure(key)
                 app.garmin.sync(home, true)
                 app.status.edit().putBoolean("offline", false).apply()
+                syncResult = "Garmin synced"
                 toast("Garmin synced")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 app.status.edit().putBoolean("offline", true).apply()
-                toast((e as? GarminError)?.reason ?: "Sync unavailable. Offline entries are still available.")
+                val message = (e as? GarminError)?.reason ?: "Sync unavailable. Offline entries are still available."
+                syncResult = message
+                toast(message)
             } finally { syncing = false; app.changed() }
         }
     }
@@ -122,6 +126,7 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
+            release = null
             if (manual) toast((e as? UpdateError)?.reason ?: "Could not check for updates")
         }
     }
@@ -171,8 +176,10 @@ fun SuperTom(app: SuperApp) {
         }
     }
     LaunchedEffect(Unit) { screen.checkUpdates(false) }
-    BackHandler(screen.box != null || screen.tab != 0 || screen.active != null) {
+    val garminSetup = screen.modal == "garmin"
+    BackHandler(garminSetup || screen.box != null || screen.tab != 0 || screen.active != null) {
         when {
+            garminSetup -> screen.modal = null
             screen.box != null -> screen.box = null
             screen.active != null -> screen.modal = "exit"
             else -> screen.tab = 0
@@ -185,7 +192,7 @@ fun SuperTom(app: SuperApp) {
         val session = screen.active
         val box = screen.box
         Scaffold(containerColor = Base, bottomBar = {
-            if (session == null && box == null) NavigationBar(containerColor = Tile) {
+            if (!garminSetup && session == null && box == null) NavigationBar(containerColor = Tile) {
                 listOf("Today", "History", "Settings").forEachIndexed { index, label ->
                     NavigationBarItem(screen.tab == index, { screen.tab = index },
                         icon = { BadgedBox(badge = { if (index == 2 && screen.release != null) Badge() }) {
@@ -198,6 +205,7 @@ fun SuperTom(app: SuperApp) {
             Box(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
                 when {
                     data == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    garminSetup -> GarminSetup(screen)
                     box != null -> BoxScore(screen, data, box)
                     session != null -> key(session.id) { Workout(screen, data, session) }
                     screen.tab == 0 -> TodayPage(screen, data)
