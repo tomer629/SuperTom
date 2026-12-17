@@ -61,6 +61,9 @@ class DailyUseTest {
         assertEquals(35.0, obj["work_sets"].asJsonArray.first().asJsonObject["weightLbs"].asDouble)
         assertEquals(12, obj.size())
         assertFalse(output.toString().contains("bearer"))
+        val backup = com.tomer629.supertom.update.saveUpdateBackup(app.cacheDir) { Archive(home.db).export(it) }
+        assertEquals(obj, JsonParser.parseString(backup.readText()))
+        assertEquals("json", backup.extension)
         val csv = StringWriter()
         Archive(home.db).export(csv, id, true)
         assertTrue(csv.toString().contains("Bench Press (Dumbbell)"))

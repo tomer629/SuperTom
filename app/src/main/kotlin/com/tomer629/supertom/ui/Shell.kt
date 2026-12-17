@@ -122,6 +122,7 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
+            release = null
             if (manual) toast((e as? UpdateError)?.reason ?: "Could not check for updates")
         }
     }

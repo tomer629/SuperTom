@@ -146,6 +146,7 @@ fun Settings(screen: Screen, data: Today) {
         }
         Panel {
             Label("APP UPDATES    /    v${BuildConfig.VERSION_NAME}")
+            Label("SuperTom checks GitHub at launch. You choose when to update. Android may ask for confirmation.")
             screen.release?.let { release ->
                 Button({ screen.modal = "update" }) { Text("Update available   ${release.tag}") }
             }
@@ -172,6 +173,8 @@ fun UpdateDialog(screen: Screen) {
     DialogCard("Update ${release.tag}", { if (!screen.busy) screen.modal = null }) {
         AndroidView(factory = { TextView(it).apply { setTextColor(android.graphics.Color.WHITE) } },
             update = { renderer.setMarkdown(it, release.notes.ifBlank { "No release notes" }) })
+        Label("Source: github.com/tomer629/SuperTom")
+        Label("The APK checksum, signing certificate and version must match before SuperTom backs up your data and requests installation.")
         if (release.asset == null) Text("No signed release APK available.")
         else if (screen.busy) {
             LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
