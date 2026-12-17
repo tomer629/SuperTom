@@ -3,7 +3,7 @@ package com.tomer629.supertom.sensor
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-enum class HrConnectionState { DISCONNECTED, CONNECTED }
+enum class HrConnectionState { DISCONNECTED, CONNECTED, STALE }
 
 interface LiveHrRepository {
     val heartRateBpm: StateFlow<Int?>

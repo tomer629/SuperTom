@@ -61,6 +61,48 @@ class RoomTest {
         } finally { upgraded.close() }
     }
 
+    @Test fun migrateMilestoneTwo() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val schema = org.json.JSONObject(java.io.File(
+            "schemas/com.tomer629.supertom.data.local.SuperDatabase/3.json"
+        ).readText()).getJSONObject("database").getJSONArray("entities")
+        context.openOrCreateDatabase("supertom.db", 0, null).use { old ->
+            repeat(schema.length()) { i ->
+                val entity = schema.getJSONObject(i)
+                fun create(json: org.json.JSONObject) = old.execSQL(json.getString("createSql")
+                    .replace("\${TABLE_NAME}", entity.getString("tableName")))
+                create(entity)
+                entity.optJSONArray("indices")?.let { indices ->
+                    repeat(indices.length()) { create(indices.getJSONObject(it)) }
+                }
+            }
+            old.execSQL("INSERT INTO seasons VALUES(1,'Winter Indoor',3,4,4,6000,'[]','B')")
+            old.execSQL("INSERT INTO settings VALUES(1,'Test',1,40,NULL,178,8,17,1)")
+            old.execSQL("""INSERT INTO sessions(id,title,startTimeEpochMs,isHistoricalImport,finisherCompleted,pacingPenaltyTotal)
+                VALUES(5,'Test session',123,0,0,0.15)""")
+            old.version = 3
+        }
+        val upgraded = SuperDatabase.open(context)
+        try {
+            val training = upgraded.training()
+            val expected = AppSettingsEntity(1, "Test", 1, 40, null, 178, 8, 17, true)
+            assertEquals(expected, training.settings())
+            assertEquals(0.15, training.session(5).pacingPenaltyTotal)
+            training.pair("00:11:22:33:44:55", "Synthetic strap")
+            assertEquals(expected.copy(sensorAddress = "00:11:22:33:44:55", sensorName = "Synthetic strap"),
+                training.settings())
+        } finally { upgraded.close() }
+    }
+
+    @Test fun observedPeakOnlyIncreasesWithinRange() = runBlocking {
+        for (value in listOf(39, 221)) dao.observeHr(value)
+        assertNull(dao.settings()!!.highestObservedHr)
+        for (value in listOf(40, 160, 155, 230)) dao.observeHr(value)
+        assertEquals(160, dao.settings()!!.highestObservedHr)
+        dao.observeHr(220)
+        assertEquals(220, dao.settings()!!.highestObservedHr)
+    }
+
     @Test fun seedIsIdempotent() = runBlocking {
         repo.configure(dao.settings()!!.copy(displayName = "TOM"))
         repo.initialize()
