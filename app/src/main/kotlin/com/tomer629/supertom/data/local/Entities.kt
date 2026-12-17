@@ -17,7 +17,8 @@ data class AppSettingsEntity(
     @PrimaryKey val id: Int = 1, val displayName: String = "SUPERTOM",
     val activeSeasonProfileId: Long, val userAge: Int? = null, val maxHrOverride: Int? = null,
     val highestObservedHr: Int? = null, val workdayStartHour: Int = 8, val workdayEndHour: Int = 17,
-    val rampInTwoSetMode: Boolean = false
+    val rampInTwoSetMode: Boolean = false,
+    val sensorAddress: String? = null, val sensorName: String? = null
 ) {
     init { require(id == 1) }
 }

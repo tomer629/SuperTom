@@ -11,7 +11,7 @@ named SuperTom is a different app. Do not attach that remote here.
 - data/local holds the Room schema, DAOs and Winter Indoor seed.
 - data/repository persists plans, workout history, day scores and imports.
 - ui contains Today, Workout, History, Box Score, Settings and shared Compose controls.
-- sensor provides simulated HR. sync handles Garmin, WorkManager and notification actions.
+- sensor handles BLE, simulated HR and workout pacing. sync handles Garmin, WorkManager and notification actions.
 - update handles public releases, APK verification, backup and PackageInstaller.
 - app/schemas holds generated schemas. Commit changes and provide migrations.
 - .github/workflows/release-apk.yml verifies builds and handles tagged releases.
@@ -43,7 +43,7 @@ The debug APK is in app/build/outputs/apk/debug/app-debug.apk.
 - Keep imported history available for reference and out of active scoring.
 - Use synthetic test data. Keep health exports, local settings and keys out of Git.
 - Explicit plan edits apply before the first logged set. Keep skipped targets in scoring.
-- Use only mock HR in Milestone 2. BLE, foreground BLE service and voice stay deferred.
+- Only live BLE readings may raise the observed max HR. Keep speech recognition offline.
 - For releases, increment versionCode and match versionName to the tag without the leading v.
 - Updates require a signed APK with matching package and certificate. Never commit signing material.
 - Run tests and check the APK before reporting success.

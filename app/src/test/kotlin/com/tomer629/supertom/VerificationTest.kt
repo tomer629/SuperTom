@@ -118,6 +118,26 @@ class VerificationTest {
         screen.onNodeWithText("Connect your Garmin").assertIsDisplayed()
     }
 
+    @Test fun voiceLogCarriesOverrunAndUndoRestoresClock() {
+        awaitText("Start Free-Form")
+        screen.onNodeWithText("Start Free-Form").performClick()
+        awaitText("Bench Press (Dumbbell)")
+        val app = screen.activity.application as SuperApp
+        val live = app.workout
+        screen.runOnIdle {
+            live.clock = com.tomer629.supertom.heartrate.ShotClockEngine().complete()
+                .advance(125000, null, 120, 60).startSet()
+            live.transcript("forty five for twelve")
+        }
+        awaitText("1/3 SETS")
+        val first = kotlinx.coroutines.runBlocking { app.home.train.sets(live.id).single() }
+        kotlin.test.assertTrue(first.weightLbs == 45.0 && first.reps == 12 && first.restOverrunSeconds == 35)
+        screen.onNodeWithText("Undo").performClick()
+        screen.waitUntil(10000) { live.clock.overrun == 35 }
+        kotlin.test.assertEquals(35, live.clock.overrun)
+        kotlin.test.assertTrue(kotlinx.coroutines.runBlocking { app.home.train.sets(live.id).isEmpty() })
+    }
+
     @Test fun previewAndCustomize() {
         awaitText("Settings")
         screen.onNodeWithText("Settings").performClick()

@@ -40,3 +40,8 @@ val splitBands = Migration(1, 2) { db ->
     db.execSQL("""UPDATE slots SET exerciseId=(SELECT id FROM exercises WHERE name='Face Pull'),
         supersetGroupId='B_SUP_1' WHERE position=4 AND templateId IN ($plans)""")
 }
+
+val liveSensor = Migration(3, 4) { db ->
+    db.execSQL("ALTER TABLE settings ADD COLUMN sensorAddress TEXT")
+    db.execSQL("ALTER TABLE settings ADD COLUMN sensorName TEXT")
+}

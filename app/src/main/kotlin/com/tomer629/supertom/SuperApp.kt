@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 
 class SuperApp : Application(), androidx.work.Configuration.Provider {
     override val workManagerConfiguration by lazy { androidx.work.Configuration.Builder().build() }
+    val workout by lazy { com.tomer629.supertom.sensor.LiveWorkout(this) }
     val home by lazy { Dashboard(SuperDatabase.open(this)) }
     val garmin by lazy { Garmin(Vault(this)) }
     val revision = MutableStateFlow(0)

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
     WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
     WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
     DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
-], version = 3, exportSchema = true)
+], version = 4, exportSchema = true)
 abstract class SuperDatabase : RoomDatabase() {
     abstract fun training(): TrainingDao
     abstract fun days(): DayDao
@@ -19,7 +19,7 @@ abstract class SuperDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
             context.applicationContext, "supertom.db"
-        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse).build()
+        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse, liveSensor).build()
     }
 }
 
@@ -27,6 +27,17 @@ abstract class SuperDatabase : RoomDatabase() {
 interface TrainingDao {
     @Query("SELECT * FROM settings WHERE id=1") suspend fun settings(): AppSettingsEntity?
     @Query("SELECT * FROM settings WHERE id=1") fun watchSettings(): Flow<AppSettingsEntity?>
+    @Query("""UPDATE settings SET highestObservedHr=:bpm WHERE id=1 AND :bpm BETWEEN 40 AND 220
+        AND (highestObservedHr IS NULL OR highestObservedHr < :bpm)""")
+    suspend fun observeHr(bpm: Int)
+
+    @Query("UPDATE settings SET sensorAddress=:address, sensorName=:name WHERE id=1")
+    suspend fun pair(address: String?, name: String?)
+
+    @Query("""DELETE FROM work_sets WHERE id=:setId AND sessionId=:sessionId AND
+        EXISTS (SELECT 1 FROM sessions WHERE id=:sessionId AND endTimeEpochMs IS NULL)""")
+    suspend fun undo(sessionId: Long, setId: Long): Int
+
     @Upsert suspend fun save(settings: AppSettingsEntity)
     @Query("SELECT * FROM seasons WHERE id=:id") suspend fun season(id: Long): SeasonProfileEntity
     @Upsert suspend fun save(profile: SeasonProfileEntity): Long
@@ -65,7 +76,7 @@ interface TrainingDao {
     @Insert suspend fun add(target: PlannedSet)
     @Query("SELECT * FROM targets WHERE sessionId=:id ORDER BY position, setIndex")
     suspend fun targets(id: Long): List<PlannedSet>
-    @Upsert suspend fun save(set: WorkoutSetEntity)
+    @Upsert suspend fun save(set: WorkoutSetEntity): Long
     @Query("SELECT * FROM work_sets WHERE sessionId=:id ORDER BY id")
     suspend fun sets(id: Long): List<WorkoutSetEntity>
 

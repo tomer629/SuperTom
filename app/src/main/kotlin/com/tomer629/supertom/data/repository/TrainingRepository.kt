@@ -64,8 +64,8 @@ class TrainingRepository(private val db: SuperDatabase) {
         id
     }
 
-    /** Supply total time after the recovery cue and the part spent paused. */
-    suspend fun log(set: WorkoutSetEntity, pausedSeconds: Int = 0) = db.write {
+    /** Supply overrun beyond the countdown, excluding pauses unless specified separately. */
+    suspend fun log(set: WorkoutSetEntity, pausedSeconds: Int = 0): Long = db.write {
         require(dao.session(set.sessionId).endTimeEpochMs == null)
         require(dao.targets(set.sessionId).any { it.exerciseId == set.exerciseId })
         val active = activeOverrun(set.restOverrunSeconds, pausedSeconds)

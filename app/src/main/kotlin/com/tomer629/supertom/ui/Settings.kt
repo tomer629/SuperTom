@@ -115,6 +115,7 @@ fun Settings(screen: Screen, data: Today) {
             }
             Label("SuperTom estimates readiness from available sleep, HRV status, Body Battery and stress. Without data, readiness starts at zero.")
         }
+        WorkoutSettings(screen, config)
         Panel {
             Label("TODAY   /   MANUAL ENTRY", Cyan)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
