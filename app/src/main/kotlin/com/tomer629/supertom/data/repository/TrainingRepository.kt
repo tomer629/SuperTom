@@ -74,7 +74,8 @@ class TrainingRepository(private val db: SuperDatabase) {
         dao.save(set.copy(restOverrunSeconds = active))
     }
 
-    suspend fun finish(id: Long, end: Long, finisher: Boolean = false, rpe: Double? = null) = db.write {
+    suspend fun finish(id: Long, end: Long, finisher: Boolean = false, rpe: Double? = null,
+                       peakHr: Int? = null) = db.write {
         val session = dao.session(id)
         require(session.endTimeEpochMs == null && end >= session.startTimeEpochMs)
         val sets = dao.sets(id).groupBy { it.exerciseId }
@@ -84,7 +85,7 @@ class TrainingRepository(private val db: SuperDatabase) {
                 history(first.exerciseId, session.startTimeEpochMs))
         }
         val rating = workoutRating(session.startTimeEpochMs, lifts, finisher)
-        dao.update(session.copy(endTimeEpochMs = end, finisherCompleted = finisher, sessionRpe = rpe,
+        dao.update(session.copy(endTimeEpochMs = end, finisherCompleted = finisher, sessionRpe = rpe, peakHr = peakHr,
             workoutRating = rating.score, compA = rating.a, compB = rating.b, compC = rating.c,
             compD = rating.d, pacingPenaltyTotal = rating.penalties, prCount = rating.prs,
             execution = rating.execution, outputRatio = rating.outputRatio))

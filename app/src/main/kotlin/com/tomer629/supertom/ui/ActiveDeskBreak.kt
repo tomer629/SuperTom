@@ -24,6 +24,7 @@ fun ActiveDeskBreak(screen: Screen, data: Today, session: WorkoutSessionEntity) 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(session) {
         live.deskSession = session
+        live.pause(paused, live.pacingPaused)
         while (true) {
             now = System.currentTimeMillis()
             delay(250)
@@ -36,7 +37,7 @@ fun ActiveDeskBreak(screen: Screen, data: Today, session: WorkoutSessionEntity) 
             else session.copy(pausedAt = null, pauseTotal = (session.pauseTotal ?: 0) + time - session.pausedAt))
     }
     fun finish() = screen.runTask {
-        val delta = screen.home.finishDeskBreak(session.id, System.currentTimeMillis())
+        val delta = screen.home.finishDeskBreak(session.id, System.currentTimeMillis(), live.peakFor(session.id))
         live.end()
         dismiss(screen.app)
         screen.modal = null

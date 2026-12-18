@@ -30,10 +30,10 @@ class RoomTest {
 
     @AfterTest fun close() = db.close()
 
-    @Test fun migrateOriginalWorkoutB() = runBlocking {
+    private fun createLegacyDatabase(version: Int, populate: (android.database.sqlite.SQLiteDatabase) -> Unit) {
         val context = RuntimeEnvironment.getApplication()
         val schema = org.json.JSONObject(java.io.File(
-            "schemas/com.tomer629.supertom.data.local.SuperDatabase/1.json"
+            "schemas/com.tomer629.supertom.data.local.SuperDatabase/$version.json"
         ).readText()).getJSONObject("database").getJSONArray("entities")
         context.openOrCreateDatabase("supertom.db", 0, null).use { old ->
             repeat(schema.length()) { i ->
@@ -45,12 +45,34 @@ class RoomTest {
                     repeat(indices.length()) { create(indices.getJSONObject(it)) }
                 }
             }
+            populate(old)
+            old.version = version
+        }
+    }
+
+    @Test fun migrateFiveToSixPreservesLinkedBreak() = runBlocking {
+        createLegacyDatabase(5) { old ->
+            old.execSQL("""INSERT INTO sessions(id,title,startTimeEpochMs,endTimeEpochMs,isHistoricalImport,
+                finisherCompleted,pacingPenaltyTotal,deskMinutes) VALUES(5,'Break',123,456,0,0,0,1)""")
+            old.execSQL("INSERT INTO breaks VALUES(9,'2026-01-01',456,'Break',0,'COMPLETED',5)")
+        }
+        val upgraded = SuperDatabase.open(RuntimeEnvironment.getApplication())
+        try {
+            val log = requireNotNull(upgraded.days().latest("2026-01-01"))
+            assertEquals(5L, log.sessionId)
+            assertNull(log.peakHr)
+            assertNull(upgraded.training().session(5).peakHr)
+        } finally { upgraded.close() }
+    }
+
+    @Test fun migrateOriginalWorkoutB() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        createLegacyDatabase(1) { old ->
             old.execSQL("INSERT INTO seasons VALUES(1,'Winter Indoor',3,4,4,6000,'[]','B')")
             old.execSQL("INSERT INTO templates VALUES(2,1,'B','Pull')")
             old.execSQL("INSERT INTO exercises VALUES(1,'Face Pull + Banded Lateral Raise','Shoulders','bands','TOTAL_EFFECTIVE_VOLUME',null,null,0)")
             old.execSQL("INSERT INTO exercises VALUES(2,'Curl','Biceps','fixed_dumbbells','TOTAL_EFFECTIVE_VOLUME',null,null,0)")
             old.execSQL("INSERT INTO slots VALUES(2,4,1,12,20,3,'superset',8),(2,5,2,8,15,3,'dropset',8)")
-            old.version = 1
         }
         val upgraded = SuperDatabase.open(context)
         try {
@@ -63,25 +85,12 @@ class RoomTest {
 
     @Test fun migrateMilestoneTwo() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val schema = org.json.JSONObject(java.io.File(
-            "schemas/com.tomer629.supertom.data.local.SuperDatabase/3.json"
-        ).readText()).getJSONObject("database").getJSONArray("entities")
-        context.openOrCreateDatabase("supertom.db", 0, null).use { old ->
-            repeat(schema.length()) { i ->
-                val entity = schema.getJSONObject(i)
-                fun create(json: org.json.JSONObject) = old.execSQL(json.getString("createSql")
-                    .replace("\${TABLE_NAME}", entity.getString("tableName")))
-                create(entity)
-                entity.optJSONArray("indices")?.let { indices ->
-                    repeat(indices.length()) { create(indices.getJSONObject(it)) }
-                }
-            }
+        createLegacyDatabase(3) { old ->
             old.execSQL("INSERT INTO seasons VALUES(1,'Winter Indoor',3,4,4,6000,'[]','B')")
             old.execSQL("INSERT INTO settings VALUES(1,'Test',1,40,NULL,178,8,17,1)")
             old.execSQL("""INSERT INTO sessions(id,title,startTimeEpochMs,isHistoricalImport,finisherCompleted,pacingPenaltyTotal)
                 VALUES(5,'Test session',123,0,0,0.15)""")
             old.execSQL("INSERT INTO breaks VALUES(9,'2026-01-01',123,'Legacy',0,'COMPLETED')")
-            old.version = 3
         }
         val upgraded = SuperDatabase.open(context)
         try {

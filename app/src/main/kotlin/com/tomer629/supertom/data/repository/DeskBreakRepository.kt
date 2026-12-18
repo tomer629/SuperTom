@@ -42,16 +42,16 @@ suspend fun Dashboard.advanceDeskBreak(id: Long, position: Int, reps: Int?, poun
     }
 }
 
-// Completing a break credits the break component only. Sets still enter lifting history.
-suspend fun Dashboard.finishDeskBreak(id: Long, now: Long) = db.write {
+// Completing a break can earn break and cardio points. Sets still enter lifting history.
+suspend fun Dashboard.finishDeskBreak(id: Long, now: Long, peakHr: Int? = null) = db.write {
     val session = train.session(id)
     require(session.deskMinutes != null && session.endTimeEpochMs == null && train.sets(id).isNotEmpty())
     val date = instantDate(now)
     val before = refresh(date).score
     days.save(DeskBreakLogEntity(dateIso = date.toString(), timestampEpochMs = now,
-        activityName = session.title, verifiedByGarmin = false, status = BreakStatus.COMPLETED, sessionId = id))
+        activityName = session.title, verifiedByGarmin = false, status = BreakStatus.COMPLETED, sessionId = id, peakHr = peakHr))
     val delta = refresh(date).score - before
-    train.update(session.copy(endTimeEpochMs = now, dayDelta = delta, pausedAt = null,
+    train.update(session.copy(endTimeEpochMs = now, dayDelta = delta, peakHr = peakHr, pausedAt = null,
         pauseTotal = (session.pauseTotal ?: 0) + (session.pausedAt?.let { now - it } ?: 0)))
     delta
 }

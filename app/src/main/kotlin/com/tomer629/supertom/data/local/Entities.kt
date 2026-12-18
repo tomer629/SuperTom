@@ -72,7 +72,7 @@ data class WorkoutSessionEntity(
     val compD: Double? = null, val pacingPenaltyTotal: Double = 0.0, val description: String? = null,
     val prCount: Int? = null, val dayDelta: Double? = null, val sprint: Boolean? = null,
     val pausedAt: Long? = null, val pauseTotal: Long? = null, val execution: Double? = null,
-    val outputRatio: Double? = null, val deskMinutes: Int? = null
+    val outputRatio: Double? = null, val deskMinutes: Int? = null, val peakHr: Int? = null
 )
 
 @Entity(tableName = "targets", primaryKeys = ["sessionId", "position", "setIndex"], foreignKeys = [
@@ -116,7 +116,7 @@ enum class BreakStatus { COMPLETED, SNOOZED, SKIPPED }
 data class DeskBreakLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val dateIso: String,
     val timestampEpochMs: Long, val activityName: String, val verifiedByGarmin: Boolean,
-    val status: BreakStatus, val sessionId: Long? = null
+    val status: BreakStatus, val sessionId: Long? = null, val peakHr: Int? = null
 )
 
 fun WorkoutSessionEntity.deskRemaining(now: Long): Long {

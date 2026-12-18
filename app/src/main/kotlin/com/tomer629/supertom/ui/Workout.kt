@@ -281,7 +281,7 @@ fun Workout(screen: Screen, today: Today, session: WorkoutSessionEntity) {
             Button({
                 screen.modal = null
                 screen.runTask(false) {
-                    home.finish(session.id, System.currentTimeMillis())
+                    home.finish(session.id, System.currentTimeMillis(), live.peakFor(session.id))
                     live.end()
                     val finished = home.train.session(session.id)
                     screen.reload()

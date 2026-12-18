@@ -46,6 +46,11 @@ val liveSensor = Migration(3, 4) { db ->
     db.execSQL("ALTER TABLE settings ADD COLUMN sensorName TEXT")
 }
 
+val cardioPeaks = Migration(5, 6) { db ->
+    db.execSQL("ALTER TABLE sessions ADD COLUMN peakHr INTEGER")
+    db.execSQL("ALTER TABLE breaks ADD COLUMN peakHr INTEGER")
+}
+
 val deskLibrary = Migration(4, 5) { db ->
     db.execSQL("ALTER TABLE sessions ADD COLUMN deskMinutes INTEGER")
     db.execSQL("ALTER TABLE breaks ADD COLUMN sessionId INTEGER REFERENCES sessions(id) ON DELETE CASCADE")

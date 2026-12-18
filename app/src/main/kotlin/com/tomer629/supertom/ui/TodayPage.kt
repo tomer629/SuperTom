@@ -48,9 +48,11 @@ fun TodayPage(screen: Screen, data: Today, openBreaks: () -> Unit) {
     }
     fun scoreOptions() = screen.options(
         "Full point breakdown" to {
+            val base = values.sumOf { it ?: 0.0 } / 6 * 100
+            val bonus = (day.dayScore ?: base) - base
             screen.note = "Day Score  •  ${day.dayScore.fmt()}" to labels.indices.joinToString("\n\n") {
                 "${labels[it]}   ${values[it].fmt(3)} / 2.375    +${(values[it]?.times(100.0/6)).fmt()} pts"
-            }
+            } + if (bonus > 0) "\n\nBREAK & CARDIO BONUS   +${bonus.fmt()} pts" else ""
         },
         "Sync Garmin" to { screen.sync() },
         (if (day.restDayTargetMet) "Clear rest day" else "Rest day target met") to { rest() }

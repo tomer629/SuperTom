@@ -26,6 +26,16 @@ class LiveWorkout(private val app: SuperApp) {
     var threshold by mutableIntStateOf(120)
     var clock by mutableStateOf(ShotClockEngine())
     var bpm by mutableStateOf<Int?>(null)
+    private var peakHr: Int? = null
+
+    fun recordBleSample(value: Int) {
+        if (id != 0L && !simulate && !sessionPaused && value in 40..220) {
+            peakHr = maxOf(peakHr ?: value, value)
+        }
+    }
+
+    fun peakFor(sessionId: Long) = peakHr.takeIf { id == sessionId }
+
     var stale by mutableStateOf(false)
     var title = ""
     var id = 0L
@@ -53,6 +63,7 @@ class LiveWorkout(private val app: SuperApp) {
     fun begin(session: WorkoutSessionEntity, target: Int, sensor: String?) {
         if (id != session.id) {
             deskSession = session.takeIf { it.deskMinutes != null }
+            peakHr = session.peakHr
             id = session.id
             title = session.title
             threshold = target
@@ -74,6 +85,7 @@ class LiveWorkout(private val app: SuperApp) {
 
     fun end() {
         id = 0
+        peakHr = null
         deskSession = null
         voice = false
         app.stopService(intent)
@@ -149,6 +161,7 @@ class WorkoutSessionService : Service() {
                 val source = when {
                     key.first -> MockHrSource(this)
                     address != null -> StandardBleHrSource(app, this, address) { value ->
+                        live.recordBleSample(value)
                         scope.launch { app.home.train.observeHr(value) }
                     }
                     else -> return@launch

@@ -2,6 +2,7 @@ package com.tomer629.supertom.scoring
 
 import com.tomer629.supertom.model.*
 import java.util.Locale
+import kotlin.math.pow
 
 const val CAP = 2.375
 const val PERFECT = CAP * 4 / 6 * 100
@@ -17,8 +18,9 @@ fun computePasserRating(a: Double, b: Double, c: Double, d: Double) =
     (a.bounded() + b.bounded() + c.bounded() + d.bounded()) / 6 * 100
 
 data class Rating(val a: Double, val b: Double, val c: Double, val d: Double, val penalties: Double = 0.0,
-                  val prs: Int = 0, val execution: Double? = null, val outputRatio: Double? = null) {
-    val score get() = computePasserRating(a, b, c, d)
+                  val prs: Int = 0, val execution: Double? = null, val outputRatio: Double? = null,
+                  val bonus: Double = 0.0) {
+    val score get() = minOf(PERFECT, computePasserRating(a, b, c, d) + bonus)
     val display get() = String.format(Locale.US, "%.1f", score)
     val win get() = score >= 100.0
 }
@@ -79,9 +81,34 @@ fun workoutRating(startMs: Long, lifts: List<Lift>, finisher: Boolean = false): 
     )
 }
 
+fun cardioIntensityBonus(intensityMinutes: Int): Double =
+    if (intensityMinutes <= 0) 0.0 else 6.0 * (1.0 - 0.5.pow(intensityMinutes / 20.0))
+
+fun hrCardioBonus(peakHr: Int?, restingHr: Int?, maxHr: Int?): Double =
+    hrCardioBonusFromAverage(peakHr, restingHr?.toDouble(), maxHr)
+
+fun hrCardioBonusFromAverage(peakHr: Int?, restingHr: Double?, maxHr: Int?): Double {
+    if (peakHr == null || restingHr == null || maxHr == null || maxHr <= restingHr) return 0.0
+    val hrr = (peakHr - restingHr) / (maxHr - restingHr)
+    return when {
+        hrr >= 0.75 -> 5.0
+        hrr >= 0.60 -> 2.5
+        else -> 0.0
+    }
+}
+
+fun dailyHrCardioBonus(bonuses: List<Double>): Double =
+    bonuses.filter { it > 0 }.sortedDescending()
+        .foldIndexed(0.0) { index, total, bonus -> total + bonus * 0.5.pow(index) }
+        .coerceAtMost(6.0)
+
 fun dayRating(readiness: Double, completedBreaks: Int, breakTarget: Int, workout: Double?,
-              restDay: Boolean, restMet: Boolean, steps: Int, stepFloor: Int): Rating {
+              restDay: Boolean, restMet: Boolean, steps: Int, stepFloor: Int,
+              intensityMinutes: Int = 0, cardioHrBonus: Double = 0.0): Rating {
     require(breakTarget > 0 && stepFloor > 0)
+    val overflow = (completedBreaks - breakTarget).coerceAtLeast(0)
+    // Geometric sum of 3, 1.5, 0.75, ...
+    val breakBonus = 6.0 * (1.0 - 0.5.pow(overflow))
     return Rating(
         readiness.bounded(), (completedBreaks * CAP / breakTarget).bounded(),
         when {
@@ -89,6 +116,7 @@ fun dayRating(readiness: Double, completedBreaks: Int, breakTarget: Int, workout
             restMet -> CAP
             else -> 0.0
         },
-        (steps * CAP / stepFloor).bounded()
+        (steps * CAP / stepFloor).bounded(),
+        bonus = breakBonus + maxOf(cardioIntensityBonus(intensityMinutes), cardioHrBonus)
     )
 }
