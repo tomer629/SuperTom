@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
     WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
     WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
     DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
-], version = 5, exportSchema = true)
+], version = 6, exportSchema = true)
 abstract class SuperDatabase : RoomDatabase() {
     abstract fun training(): TrainingDao
     abstract fun days(): DayDao
@@ -19,7 +19,7 @@ abstract class SuperDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
             context.applicationContext, "supertom.db"
-        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse, liveSensor, deskLibrary).build()
+        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse, liveSensor, deskLibrary, cardioPeaks).build()
     }
 }
 
@@ -116,6 +116,11 @@ interface DayDao {
     @Query("""SELECT max(workoutRating) FROM sessions WHERE startTimeEpochMs>=:start
         AND startTimeEpochMs<:end AND isHistoricalImport=0""")
     suspend fun best(start: Long, end: Long): Double?
+    // Desk sessions already have a completed break log. Keep equal peaks from distinct efforts.
+    @Query("""SELECT peakHr FROM breaks WHERE dateIso=:date AND status='COMPLETED' AND peakHr IS NOT NULL
+        UNION ALL SELECT peakHr FROM sessions WHERE startTimeEpochMs>=:start AND startTimeEpochMs<:end
+        AND endTimeEpochMs IS NOT NULL AND isHistoricalImport=0 AND deskMinutes IS NULL AND peakHr IS NOT NULL""")
+    suspend fun cardioPeaks(date: String, start: Long, end: Long): List<Int>
     @Query("SELECT avg(restingHr) FROM daily WHERE dateIso BETWEEN :fromDate AND :toDate")
     suspend fun resting(fromDate: String, toDate: String): Double?
 }

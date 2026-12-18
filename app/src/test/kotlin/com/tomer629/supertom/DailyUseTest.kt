@@ -59,15 +59,60 @@ class DailyUseTest {
         assertEquals(0.0, home.today().day.compB)
     }
 
+    @Test fun livePeakScoresOnceAndGarminUsesTheHigherBonus() = runBlocking {
+        val date = LocalDate.now()
+        val start = date.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val id = home.startDeskBreak(DeskBreaks.all.first { it.minutes == 1 }, start)
+        home.advanceDeskBreak(id, 1, 20)
+        val live = app.workout
+        live.id = id
+        live.simulate = true
+        live.recordBleSample(200)
+        assertNull(live.peakFor(id))
+        live.simulate = false
+        live.recordBleSample(160)
+        live.recordBleSample(130)
+        assertNull(live.peakFor(id + 1))
+        home.finishDeskBreak(id, start + 60000, live.peakFor(id))
+        live.end()
+        assertEquals(160, home.train.session(id).peakHr)
+        assertEquals(160, home.days.latest(date.toString())!!.peakHr)
+        assertEquals(5.0, home.refresh(date) { it.copy(restingHr = 60, intensityMinutes = 20) }.bonus)
+        assertEquals(5.25, home.refresh(date) { it.copy(intensityMinutes = 60) }.bonus)
+    }
+
+    @Test fun workoutPeakUsesUnroundedSevenDayRestingAverage() = runBlocking {
+        val date = LocalDate.now()
+        val start = date.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        home.refresh(date.minusDays(7)) { it.copy(restingHr = 90) }
+        home.refresh(date.minusDays(6)) { it.copy(restingHr = 61) }
+        home.refresh(date.minusDays(1)) { it.copy(restingHr = 60) }
+        home.refresh(date) { it.copy(restingHr = 60) }
+        val id = home.training.start(home.today().template.id, start, Tier.GREEN)
+        val target = home.train.targets(id).first()
+        home.training.log(WorkoutSetEntity(sessionId = id, exerciseId = target.exerciseId,
+            setIndex = 0, reps = 12, weightLbs = 35.0))
+        home.finish(id, start + 60000, peakHr = 135)
+        assertEquals(135, home.train.session(id).peakHr)
+        // With max 185, 135 is exactly moderate at rest 60, but below it at 60 + 1/3.
+        assertEquals(0.0, home.refresh(date).bonus)
+        home.refresh(date.minusDays(6)) { it.copy(restingHr = 60) }
+        assertEquals(2.5, home.refresh(date).bonus)
+    }
+
     @Test fun libraryRemainsAvailablePastDailyTarget() = runBlocking {
         val start = LocalDate.now().atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         repeat(4) { home.recordBreak(BreakStatus.COMPLETED, start + it) }
         val routine = DeskBreaks.all.single { it.minutes == 1 }
         val id = home.startDeskBreak(routine, start + 5000)
         home.advanceDeskBreak(id, 1, 20)
-        assertEquals(0.0, home.finishDeskBreak(id, start + 65000))
+        assertEquals(3.0, home.finishDeskBreak(id, start + 65000), 0.1)
         assertEquals(5, home.today().breaks)
-        assertEquals(routine.title, home.train.completed().single().title)
+        val sixth = home.startDeskBreak(routine, start + 70000)
+        home.advanceDeskBreak(sixth, 1, 20)
+        assertEquals(1.5, home.finishDeskBreak(sixth, start + 130000), 0.1)
+        assertEquals(6, home.today().breaks)
+        assertEquals(routine.title, home.train.completed().first().title)
     }
 
     @Test fun fiftyMinutesAndSnooze() = runBlocking {

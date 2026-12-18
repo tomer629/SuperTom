@@ -92,6 +92,40 @@ class RatingTest {
         assertEquals(1.1875, workoutRating(3, listOf(drop)).b, 1e-9)
     }
 
+    @Test fun overflowHalvesAndDayStaysCapped() {
+        fun day(count: Int) = dayRating(0.0, count, 4, null, false, false, 0, 6000)
+        assertEquals(CAP, day(4).b)
+        listOf(3.0, 1.5, 0.75).forEachIndexed { i, points ->
+            assertEquals(points, day(5 + i).score - day(4 + i).score, 1e-10)
+            assertEquals(CAP, day(5 + i).b)
+        }
+        assertEquals(PERFECT, dayRating(CAP, 7, 4, PERFECT, false, false, 6000, 6000, 60, 6.0).score)
+    }
+
+    @Test fun intensityDiminishes() {
+        assertEquals(0.0, cardioIntensityBonus(-1))
+        assertEquals(listOf(0.0, 3.0, 4.5, 5.25), listOf(0, 20, 40, 60).map(::cardioIntensityBonus))
+    }
+
+    @Test fun reserveThresholds() {
+        assertEquals(0.0, hrCardioBonus(119, 60, 160))
+        assertEquals(2.5, hrCardioBonus(120, 60, 160))
+        assertEquals(5.0, hrCardioBonus(135, 60, 160))
+        assertEquals(0.0, hrCardioBonus(null, 60, 160))
+        assertEquals(0.0, hrCardioBonus(135, null, 160))
+        assertEquals(0.0, hrCardioBonus(135, 60, null))
+        assertEquals(0.0, hrCardioBonus(135, 60, 60))
+    }
+
+    @Test fun cardioUsesStrongerSourceOnce() {
+        assertEquals(0.0, dailyHrCardioBonus(emptyList()))
+        assertEquals(4.375, dailyHrCardioBonus(listOf(2.5, 0.0, 2.5, 2.5)))
+        assertEquals(6.0, dailyHrCardioBonus(listOf(2.5, 5.0)))
+        fun score(minutes: Int) = dayRating(0.0, 0, 4, null, false, false, 0, 6000, minutes, 5.0).score
+        assertEquals(5.0, score(20))
+        assertEquals(5.25, score(60))
+    }
+
     @Test fun perfectDay() = assertEquals("158.3", dayRating(CAP, 5, 4, PERFECT, false, false, 7000, 6000).display)
     @Test fun salvage() = assertEquals(105.5, dayRating(0.5, 4, 4, 72.0, false, false, 6000, 6000).score, 0.2)
     @Test fun deskBreak() = assertEquals(9.9, dayRating(0.0, 1, 4, null, true, false, 0, 6000).score, 0.1)

@@ -69,7 +69,7 @@ class Dashboard(val db: SuperDatabase) {
         val key = date.toString()
         val settings = requireNotNull(train.settings())
         val target = train.season(settings.activeSeasonProfileId).dailyDeskBreakTarget
-        if (days.completed(key) >= target || (notificationTime != null &&
+        if ((status != BreakStatus.COMPLETED && days.completed(key) >= target) || (notificationTime != null &&
             (instantDate(notificationTime) != date || (days.latest(key)?.timestampEpochMs ?: 0) >= notificationTime))) {
             return@write 0.0
         }
@@ -128,11 +128,11 @@ class Dashboard(val db: SuperDatabase) {
         }
     }
 
-    suspend fun finish(id: Long, end: Long) = db.write {
+    suspend fun finish(id: Long, end: Long, peakHr: Int? = null) = db.write {
         val session = train.session(id)
         val date = instantDate(session.startTimeEpochMs)
         val before = refresh(date).score
-        training.finish(id, end, session.finisherCompleted)
+        training.finish(id, end, session.finisherCompleted, peakHr = peakHr)
         val after = refresh(date) { it.copy(isRestDay = false, restDayTargetMet = false) }.score
         train.update(train.session(id).copy(dayDelta = after - before))
     }

@@ -30,7 +30,7 @@ The debug APK is in app/build/outputs/apk/debug/app-debug.apk.
 - Keep imported history available for reference and out of active scoring.
 - Use synthetic test data. Keep health exports, local settings and keys out of Git.
 - Commit generated Room schemas in app/schemas and provide migrations.
-- Desk breaks share set history and Smart Reps. Credit only the break component, never rotate A/B.
+- Desk breaks share set history and Smart Reps. They earn break and cardio credit, never workout credit or A/B rotation.
 - Explicit plan edits apply before the first logged set. Keep skipped targets in scoring.
 - Only live BLE readings may raise the observed max HR. Keep speech recognition offline.
 - For releases, increment versionCode and match versionName to the tag without the leading v.
