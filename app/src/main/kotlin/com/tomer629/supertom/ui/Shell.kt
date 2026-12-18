@@ -54,6 +54,14 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
     var active by mutableStateOf<WorkoutSessionEntity?>(null)
     var plans by mutableStateOf(emptyList<ExercisePlan>())
     var box by mutableStateOf<WorkoutSessionEntity?>(null)
+    var expandBreakdown = false
+        private set
+
+    fun openBox(session: WorkoutSessionEntity, expanded: Boolean) {
+        expandBreakdown = expanded
+        box = session
+    }
+
     var menu by mutableStateOf<List<Pair<String, () -> Unit>>>(emptyList())
     var note by mutableStateOf<Pair<String, String>?>(null)
     var modal by mutableStateOf<String?>(null)
