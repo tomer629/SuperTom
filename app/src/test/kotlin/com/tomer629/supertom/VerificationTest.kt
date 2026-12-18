@@ -120,7 +120,7 @@ class VerificationTest {
 
     @Test fun voiceLogCarriesOverrunAndUndoRestoresClock() {
         awaitText("Start Free-Form")
-        screen.onNodeWithText("Start Free-Form").performClick()
+        screen.onNodeWithText("Start Free-Form").performScrollTo().assertIsDisplayed().performClick()
         awaitText("Bench Press (Dumbbell)")
         val app = screen.activity.application as SuperApp
         val live = app.workout
@@ -136,6 +136,35 @@ class VerificationTest {
         screen.waitUntil(10000) { live.clock.overrun == 35 }
         kotlin.test.assertEquals(35, live.clock.overrun)
         kotlin.test.assertTrue(kotlinx.coroutines.runBlocking { app.home.train.sets(live.id).isEmpty() })
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h780dp")
+    @Test fun chooseDeskBreakAndFinishFromToday() {
+        awaitText("Start a Desk Break")
+        screen.onNodeWithText("DESK BREAKS", substring = true).performClick()
+        awaitText("Duration")
+        capture("desk-library")
+        screen.onNodeWithText("Duration").performClick()
+        screen.onNodeWithText("1 min").performClick()
+        awaitText("Band Express")
+        screen.onNodeWithText("Band Express").performClick()
+        screen.onNodeWithText("Start break").performClick()
+        awaitText("Log reps")
+        capture("desk-active")
+        screen.onNodeWithText("Pause").performClick()
+        awaitText("Resume")
+        screen.onNodeWithText("Log reps").assertIsNotEnabled()
+        screen.onNodeWithText("Resume").performClick()
+        awaitText("Pause")
+        screen.onNodeWithText("Log reps").performClick()
+        awaitText("Finish break")
+        screen.onNodeWithText("Finish break").performClick()
+        awaitText("DESK BREAKS   1/4")
+        screen.onNodeWithText("History").performClick()
+        awaitText("Band Express")
+        screen.onNodeWithText("Band Express").performClick()
+        awaitText("Desk break")
     }
 
     @Test fun previewAndCustomize() {

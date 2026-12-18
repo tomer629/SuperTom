@@ -24,7 +24,7 @@ class TrainingRepository(private val db: SuperDatabase) {
         dao.save(pref)
     }
 
-    private suspend fun history(id: Long, at: Long) =
+    internal suspend fun history(id: Long, at: Long) =
         dao.history(id, at, false).groupBy { it.set.sessionId }.values.map { rows ->
             Performance(rows.first().started, rows.map { it.set.effort() })
         }

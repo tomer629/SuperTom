@@ -53,7 +53,11 @@ fun History(screen: Screen, today: Today) {
                 })) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Title(session.title, Modifier.weight(1f), 16)
-                        Title(if (session.isHistoricalImport) "Hevy" else session.workoutRating.fmt())
+                        Title(when {
+                            session.deskMinutes != null -> "Desk break"
+                            session.isHistoricalImport -> "Hevy"
+                            else -> session.workoutRating.fmt()
+                        })
                     }
                     Label(stamp(session.startTimeEpochMs) +
                         if ((session.prCount ?: 0) > 0) "    ★ ${session.prCount} PR" else "", Mint)
@@ -73,6 +77,7 @@ fun History(screen: Screen, today: Today) {
 fun BoxScore(screen: Screen, data: Today, session: WorkoutSessionEntity) {
     val score = session.workoutRating
     val level = when {
+        session.deskMinutes != null -> "Desk break"
         score == null -> "Hevy import • unrated"
         score >= PERFECT - .00001 -> "Perfect Game"
         score >= 100 -> "Solid Overload"
@@ -113,7 +118,7 @@ fun BoxScore(screen: Screen, data: Today, session: WorkoutSessionEntity) {
                 Text(" / 158.3", color = Muted)
             }
             Title(level, Modifier.align(Alignment.CenterHorizontally))
-            if (score != null) Label("Day Score   $delta", Cyan, Modifier.align(Alignment.CenterHorizontally))
+            if (score != null || session.deskMinutes != null) Label("Day Score   $delta", Cyan, Modifier.align(Alignment.CenterHorizontally))
         }
         if (score != null) {
             parts.forEachIndexed { i, value ->

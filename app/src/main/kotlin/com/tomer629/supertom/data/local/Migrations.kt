@@ -45,3 +45,9 @@ val liveSensor = Migration(3, 4) { db ->
     db.execSQL("ALTER TABLE settings ADD COLUMN sensorAddress TEXT")
     db.execSQL("ALTER TABLE settings ADD COLUMN sensorName TEXT")
 }
+
+val deskLibrary = Migration(4, 5) { db ->
+    db.execSQL("ALTER TABLE sessions ADD COLUMN deskMinutes INTEGER")
+    db.execSQL("ALTER TABLE breaks ADD COLUMN sessionId INTEGER REFERENCES sessions(id) ON DELETE CASCADE")
+    db.execSQL("CREATE UNIQUE INDEX index_breaks_sessionId ON breaks(sessionId)")
+}
