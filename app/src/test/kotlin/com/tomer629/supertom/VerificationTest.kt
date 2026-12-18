@@ -87,11 +87,13 @@ class VerificationTest {
         screen.onNodeWithText("DESK BREAKS", substring = true).assertIsDisplayed()
         val app = screen.activity.application as SuperApp
         kotlinx.coroutines.runBlocking {
-            app.home.refresh { it.copy(steps = 5200, readinessScoreNormalized = 2.2, hrvMs = 64, sleepSeconds = 29520) }
+            app.home.refresh { it.copy(steps = 5200, readinessScoreNormalized = 2.2, hrvMs = 64, sleepSeconds = 29520,
+                bodyBattery = 82, stress = 24, restingHr = 55) }
             repeat(2) { app.home.recordBreak(com.tomer629.supertom.data.local.BreakStatus.COMPLETED, System.currentTimeMillis()) }
             app.changed()
         }
         awaitText("HRV 64 ms   •   Sleep 8.2 h")
+        awaitText("BB 82   •   Stress 24   •   RHR 55")
         screen.onNodeWithContentDescription("Day Score").performTouchInput { longClick() }
         screen.onNodeWithText("Rest day target met").performClick()
         awaitText("DAILY WIN")
@@ -117,8 +119,10 @@ class VerificationTest {
             screen.onAllNodesWithText("Start Free-Form").fetchSemanticsNodes().isNotEmpty() ||
                 screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty()
         }
-        if (screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty())
+        if (screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty()) {
             screen.onNodeWithText("Snooze 30m").assertIsDisplayed().performClick()
+            screen.waitUntil(15000) { screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isEmpty() }
+        }
         awaitText("Start Free-Form")
         capture("today")
         screen.onNodeWithText("Start Free-Form").assertIsDisplayed().performClick()
