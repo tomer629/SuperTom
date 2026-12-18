@@ -176,12 +176,14 @@ fun SuperTom(app: SuperApp) {
         }
     }
     LaunchedEffect(Unit) { screen.checkUpdates(false) }
+    var library by rememberSaveable { mutableStateOf(false) }
     val garminSetup = screen.modal == "garmin"
-    BackHandler(garminSetup || screen.box != null || screen.tab != 0 || screen.active != null) {
+    BackHandler(library || garminSetup || screen.box != null || screen.tab != 0 || screen.active != null) {
         when {
             garminSetup -> screen.modal = null
             screen.box != null -> screen.box = null
             screen.active != null -> screen.modal = "exit"
+            library -> library = false
             else -> screen.tab = 0
         }
     }
@@ -192,7 +194,7 @@ fun SuperTom(app: SuperApp) {
         val session = screen.active
         val box = screen.box
         Scaffold(containerColor = Base, bottomBar = {
-            if (!garminSetup && session == null && box == null) NavigationBar(containerColor = Tile) {
+            if (!library && !garminSetup && session == null && box == null) NavigationBar(containerColor = Tile) {
                 listOf("Today", "History", "Settings").forEachIndexed { index, label ->
                     NavigationBarItem(screen.tab == index, { screen.tab = index },
                         icon = { BadgedBox(badge = { if (index == 2 && screen.release != null) Badge() }) {
@@ -207,8 +209,12 @@ fun SuperTom(app: SuperApp) {
                     data == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     garminSetup -> GarminSetup(screen)
                     box != null -> BoxScore(screen, data, box)
-                    session != null -> key(session.id) { Workout(screen, data, session) }
-                    screen.tab == 0 -> TodayPage(screen, data)
+                    session != null -> key(session.id) {
+                        if (session.deskMinutes != null) ActiveDeskBreak(screen, data, session)
+                        else Workout(screen, data, session)
+                    }
+                    library -> DeskBreakLibrary(screen, data) { library = false }
+                    screen.tab == 0 -> TodayPage(screen, data) { library = true }
                     screen.tab == 1 -> History(screen, data)
                     else -> Settings(screen, data)
                 }

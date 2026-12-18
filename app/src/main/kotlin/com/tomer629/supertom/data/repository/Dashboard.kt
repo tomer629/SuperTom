@@ -139,6 +139,9 @@ class Dashboard(val db: SuperDatabase) {
 
     suspend fun remove(session: WorkoutSessionEntity) = db.write {
         train.delete(session.id)
-        if (!session.isHistoricalImport) refresh(instantDate(session.startTimeEpochMs))
+        if (!session.isHistoricalImport) {
+            val scoredAt = if (session.deskMinutes != null) session.endTimeEpochMs else session.startTimeEpochMs
+            scoredAt?.let { refresh(instantDate(it)) }
+        }
     }
 }

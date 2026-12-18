@@ -51,7 +51,7 @@ class WellnessWorker(context: Context, params: WorkerParameters) : CoroutineWork
             catch (_: Exception) { app.status.edit().putBoolean("offline", true).apply() }
         }
         val today = home.today()
-        if (today.due) remind(app, settings.displayName, today.breaks + 1, today.season.dailyDeskBreakTarget)
+        if (today.due && home.train.active()?.deskMinutes == null) remind(app, settings.displayName, today.breaks + 1, today.season.dailyDeskBreakTarget)
         else dismiss(app)
         app.changed()
         return Result.success()

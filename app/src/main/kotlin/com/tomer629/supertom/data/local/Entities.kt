@@ -72,7 +72,7 @@ data class WorkoutSessionEntity(
     val compD: Double? = null, val pacingPenaltyTotal: Double = 0.0, val description: String? = null,
     val prCount: Int? = null, val dayDelta: Double? = null, val sprint: Boolean? = null,
     val pausedAt: Long? = null, val pauseTotal: Long? = null, val execution: Double? = null,
-    val outputRatio: Double? = null
+    val outputRatio: Double? = null, val deskMinutes: Int? = null
 )
 
 @Entity(tableName = "targets", primaryKeys = ["sessionId", "position", "setIndex"], foreignKeys = [
@@ -110,9 +110,16 @@ data class DailyGarminSnapshotEntity(
 
 enum class BreakStatus { COMPLETED, SNOOZED, SKIPPED }
 
-@Entity(tableName = "breaks", indices = [Index("dateIso")])
+@Entity(tableName = "breaks", indices = [Index("dateIso"), Index("sessionId", unique = true)], foreignKeys = [
+    ForeignKey(WorkoutSessionEntity::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE)
+])
 data class DeskBreakLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0, val dateIso: String,
     val timestampEpochMs: Long, val activityName: String, val verifiedByGarmin: Boolean,
-    val status: BreakStatus
+    val status: BreakStatus, val sessionId: Long? = null
 )
+
+fun WorkoutSessionEntity.deskRemaining(now: Long): Long {
+    val elapsed = (pausedAt ?: now) - startTimeEpochMs - (pauseTotal ?: 0)
+    return (requireNotNull(deskMinutes) * 60000L - elapsed.coerceAtLeast(0)).coerceAtLeast(0)
+}

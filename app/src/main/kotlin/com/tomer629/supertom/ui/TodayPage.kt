@@ -34,7 +34,7 @@ import androidx.compose.ui.semantics.*
 import kotlin.math.*
 
 @Composable
-fun TodayPage(screen: Screen, data: Today) {
+fun TodayPage(screen: Screen, data: Today, openBreaks: () -> Unit) {
     val day = data.day
     val season = data.season
     val tint = when (day.readinessTier) { Tier.GREEN -> Mint; Tier.YELLOW -> Amber; Tier.RED -> Red }
@@ -62,11 +62,13 @@ fun TodayPage(screen: Screen, data: Today) {
     )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 620.dp
+        val short = maxHeight < 430.dp
         val dense = maxHeight < 510.dp
         val small = maxHeight < 360.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val narrow = maxWidth < 320.dp
-        val layout = if (small) Modifier.verticalScroll(rememberScrollState()) else Modifier
-        Column(layout.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(if (dense) 3.dp else if (compact) 5.dp else 10.dp)) {
+        // Preserve space for the workout actions when text or controls grow taller.
+        val layout = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+        Column(layout, verticalArrangement = Arrangement.spacedBy(if (dense) 3.dp else if (compact) 5.dp else 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Title(data.settings.displayName, Modifier.weight(1f))
                 if (screen.release != null) Label("↑ NEW", Mint, Modifier.clickable { screen.modal = "update" }.padding(4.dp))
@@ -89,9 +91,35 @@ fun TodayPage(screen: Screen, data: Today) {
                     Label("HRV ${day.hrvMs ?: "—"} ms   •   Sleep ${day.sleepSeconds?.div(3600.0).fmt()} h")
                 }
             }
-            val hero = if (small) Modifier.height(190.dp) else Modifier.weight(1f)
-            ScoreRing(day.dayScore ?: 0.0, hero.fillMaxWidth().combinedClickable(
-                onClick = { scoreOptions() }, onLongClick = { scoreOptions() }))
+            Row(Modifier.fillMaxWidth().clip(Shape).background(Cyan.copy(.10f))
+                .border(1.dp, Cyan.copy(.65f), Shape)
+                .combinedClickable(onClick = openBreaks, onLongClick = {
+                    screen.options(
+                        "Choose a desk break" to openBreaks,
+                        "Log completed break" to { screen.logBreak(BreakStatus.COMPLETED) },
+                        "Skip desk break" to { screen.logBreak(BreakStatus.SKIPPED) }
+                    )
+                }).padding(horizontal = 12.dp, vertical = if (dense) 4.dp else 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Label("DESK BREAKS   $count", Cyan)
+                    Label("${day.steps} / ${season.dailyStepFloor} steps")
+                }
+                Button(openBreaks, contentPadding = PaddingValues(10.dp, 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan)) { Text("Start a Desk Break") }
+            }
+            if (short && !small) {
+                Row(Modifier.fillMaxWidth().semantics { contentDescription = "Day Score" }
+                    .combinedClickable(onClick = { scoreOptions() }, onLongClick = { scoreOptions() })
+                    .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label(if ((day.dayScore ?: 0.0) >= 100) "DAILY WIN" else "DAY SCORE", Cyan, Modifier.weight(1f))
+                    Title((day.dayScore ?: 0.0).fmt() + " / 158.3", size = 16)
+                }
+            } else {
+                val hero = if (small) Modifier.height(190.dp) else Modifier.weight(1f)
+                ScoreRing(day.dayScore ?: 0.0, hero.fillMaxWidth().combinedClickable(
+                    onClick = { scoreOptions() }, onLongClick = { scoreOptions() }))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (i in labels.indices) {
                     val color = colors[i]
@@ -107,36 +135,23 @@ fun TodayPage(screen: Screen, data: Today) {
             }
             Panel(Modifier.combinedClickable(onClick = { actionOptions() }, onLongClick = { actionOptions() }), Mint, dense) {
                 if (data.due) {
-                    var started by rememberSaveable { mutableStateOf(false) }
-                    if (!dense) Label("NEXT ACTION    /    DESK BREAK", Mint)
-                    Title("20 Band Pullaparts")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({
-                            if (started) screen.logBreak(BreakStatus.COMPLETED) else started = true
-                        }, Modifier.weight(1f)) { Text(if (started) "Done" else "Start") }
-                        OutlinedButton({ screen.logBreak(BreakStatus.SNOOZED) }, Modifier.weight(1f)) { Text("Snooze 30m") }
-                    }
-                } else {
-                    if (!dense) Label("NEXT ACTION    /    WORKOUT ${data.template.slot}", Mint)
-                    Title((if (dense) "Workout ${data.template.slot} • " else "") + data.template.name, size = if (dense) 14 else 17)
-                    Text(data.preview.joinToString("  •  ") { it.exercise.name.replace(" (Dumbbell)", "") },
-                        fontSize = 12.sp, color = Muted, lineHeight = 15.sp, maxLines = if (dense) 1 else if (compact) 2 else 3,
-                        overflow = TextOverflow.Ellipsis)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button({ screen.start() }, Modifier.weight(1.25f), contentPadding = PaddingValues(4.dp)) {
-                            Text("Start Free-Form", maxLines = 1)
-                        }
-                        OutlinedButton({ screen.toast("Coming in Milestone 3") }, Modifier.weight(1f),
-                            contentPadding = PaddingValues(4.dp)) { Text("Voice Mode", maxLines = 1) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label("DESK BREAK DUE", Mint, Modifier.weight(1f))
+                        TextButton({ screen.logBreak(BreakStatus.SNOOZED) }, Modifier.height(if (dense) 32.dp else 48.dp), contentPadding = PaddingValues(2.dp)) { Text("Snooze 30m") }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth().clip(Shape).background(Tile).clickable {
-                if (data.breaks < season.dailyDeskBreakTarget) screen.options(
-                    "Log completed break" to { screen.logBreak(BreakStatus.COMPLETED) })
-            }.padding(if (dense) 4.dp else 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Label("DESK BREAKS   $count" + if (narrow) "" else " COMPLETED", Mint)
-                Label("${day.steps} / ${season.dailyStepFloor} steps")
+                if (!dense && !data.due) Label("NEXT ACTION    /    WORKOUT ${data.template.slot}", Mint)
+                Title((if (dense) "Workout ${data.template.slot} • " else "") + data.template.name, size = if (dense) 14 else 17)
+                if (!dense || !data.due) Text(data.preview.joinToString("  •  ") { it.exercise.name.replace(" (Dumbbell)", "") },
+                    fontSize = 12.sp, color = Muted, lineHeight = 15.sp, maxLines = if (dense) 1 else if (compact) 2 else 3,
+                    overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button({ screen.start() }, Modifier.weight(1.25f), contentPadding = PaddingValues(4.dp)) {
+                        Text("Start Free-Form", maxLines = 1)
+                    }
+                    OutlinedButton({ screen.toast("Coming in Milestone 3") }, Modifier.weight(1f),
+                        contentPadding = PaddingValues(4.dp)) { Text("Voice Mode", maxLines = 1) }
+                }
             }
         }
     }

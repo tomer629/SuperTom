@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
     WorkoutTemplateEntity::class, WorkoutTemplateExerciseEntity::class, SetPreference::class,
     WorkoutSessionEntity::class, PlannedSet::class, WorkoutSetEntity::class,
     DailyGarminSnapshotEntity::class, DeskBreakLogEntity::class
-], version = 4, exportSchema = true)
+], version = 5, exportSchema = true)
 abstract class SuperDatabase : RoomDatabase() {
     abstract fun training(): TrainingDao
     abstract fun days(): DayDao
@@ -19,7 +19,7 @@ abstract class SuperDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context) = Room.databaseBuilder<SuperDatabase>(
             context.applicationContext, "supertom.db"
-        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse, liveSensor).build()
+        ).setDriver(AndroidSQLiteDriver()).addMigrations(splitBands, dailyUse, liveSensor, deskLibrary).build()
     }
 }
 
@@ -73,6 +73,12 @@ interface TrainingDao {
     @Query("SELECT * FROM sessions WHERE id=:id") suspend fun session(id: Long): WorkoutSessionEntity
     @Query("SELECT * FROM sessions WHERE title=:title AND startTimeEpochMs=:start")
     suspend fun existing(title: String, start: Long): WorkoutSessionEntity?
+    @Query("""SELECT DISTINCT e.muscleGroup FROM exercises e JOIN work_sets w ON w.exerciseId=e.id
+        JOIN sessions s ON w.sessionId=s.id WHERE s.isHistoricalImport=0 AND s.endTimeEpochMs>=:since
+        AND w.isCompleted=1 AND w.setType!='WARMUP'""")
+    suspend fun recentMuscles(since: Long): List<String>
+    @Query("UPDATE targets SET skipped=1 WHERE sessionId=:id AND position=:position")
+    suspend fun skipMove(id: Long, position: Int)
     @Insert suspend fun add(target: PlannedSet)
     @Query("SELECT * FROM targets WHERE sessionId=:id ORDER BY position, setIndex")
     suspend fun targets(id: Long): List<PlannedSet>

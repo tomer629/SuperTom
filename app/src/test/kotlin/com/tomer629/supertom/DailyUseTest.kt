@@ -4,7 +4,7 @@ import android.content.Intent
 import com.google.gson.JsonParser
 import com.tomer629.supertom.data.local.*
 import com.tomer629.supertom.data.repository.*
-import com.tomer629.supertom.model.Tier
+import com.tomer629.supertom.model.*
 import com.tomer629.supertom.sync.*
 import java.io.StringWriter
 import java.time.*
@@ -31,6 +31,43 @@ class DailyUseTest {
         assertEquals(9.9, home.days.day(date)!!.dayScore!!, 0.1)
         assertEquals(0.0, home.recordBreak(BreakStatus.COMPLETED, System.currentTimeMillis(), intent.getLongExtra("issued",0)))
         assertEquals(1, home.days.completed(date))
+    }
+
+    @Test fun deskBreakCountsOnceAndFeedsStrengthHistory() = runBlocking {
+        val start = LocalDate.now().atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val routine = DeskBreaks.all.single { it.title == "Dumbbell Pair" }
+        val id = home.startDeskBreak(routine, start)
+        val session = home.train.session(id)
+        assertEquals(90_000L, session.copy(pausedAt = start + 30000).deskRemaining(start + 50000))
+        assertEquals(90_000L, session.copy(pauseTotal = 20000).deskRemaining(start + 50000))
+        assertFailsWith<IllegalArgumentException> { home.finishDeskBreak(id, start) }
+        home.advanceDeskBreak(id, 1, null)
+        assertTrue(home.plans(session).first().skipped)
+        home.advanceDeskBreak(id, 2, 14, 27.5)
+        assertEquals(9.9, home.finishDeskBreak(id, start + 120000), 0.1)
+        assertFailsWith<IllegalArgumentException> { home.finishDeskBreak(id, start + 130000) }
+        val today = home.today()
+        assertEquals(1, today.breaks)
+        assertEquals("A", today.template.slot)
+        val press = home.training.preview(today.template.id, start + 200000).single { it.exercise.name.startsWith("Arnold") }
+        assertEquals(14, press.reps.first())
+        assertEquals(27.5, press.rules.first().plannedLbs)
+        val result = home.train.completed().single()
+        assertNull(result.workoutRating)
+        home.remove(result)
+        assertEquals(0, home.today().breaks)
+        assertEquals(0.0, home.today().day.compB)
+    }
+
+    @Test fun libraryRemainsAvailablePastDailyTarget() = runBlocking {
+        val start = LocalDate.now().atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        repeat(4) { home.recordBreak(BreakStatus.COMPLETED, start + it) }
+        val routine = DeskBreaks.all.single { it.minutes == 1 }
+        val id = home.startDeskBreak(routine, start + 5000)
+        home.advanceDeskBreak(id, 1, 20)
+        assertEquals(0.0, home.finishDeskBreak(id, start + 65000))
+        assertEquals(5, home.today().breaks)
+        assertEquals(routine.title, home.train.completed().single().title)
     }
 
     @Test fun fiftyMinutesAndSnooze() = runBlocking {

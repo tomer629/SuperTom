@@ -80,6 +80,7 @@ class RoomTest {
             old.execSQL("INSERT INTO settings VALUES(1,'Test',1,40,NULL,178,8,17,1)")
             old.execSQL("""INSERT INTO sessions(id,title,startTimeEpochMs,isHistoricalImport,finisherCompleted,pacingPenaltyTotal)
                 VALUES(5,'Test session',123,0,0,0.15)""")
+            old.execSQL("INSERT INTO breaks VALUES(9,'2026-01-01',123,'Legacy',0,'COMPLETED')")
             old.version = 3
         }
         val upgraded = SuperDatabase.open(context)
@@ -88,6 +89,10 @@ class RoomTest {
             val expected = AppSettingsEntity(1, "Test", 1, 40, null, 178, 8, 17, true)
             assertEquals(expected, training.settings())
             assertEquals(0.15, training.session(5).pacingPenaltyTotal)
+            assertNull(training.session(5).deskMinutes)
+            val legacy = upgraded.days().latest("2026-01-01")!!
+            assertEquals("Legacy", legacy.activityName)
+            assertNull(legacy.sessionId)
             training.pair("00:11:22:33:44:55", "Synthetic strap")
             assertEquals(expected.copy(sensorAddress = "00:11:22:33:44:55", sensorName = "Synthetic strap"),
                 training.settings())

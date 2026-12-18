@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import com.tomer629.supertom.*
 import com.tomer629.supertom.R
 import com.tomer629.supertom.data.local.WorkoutSessionEntity
+import com.tomer629.supertom.data.local.deskRemaining
 import com.tomer629.supertom.heartrate.*
 import com.tomer629.supertom.voice.*
 import kotlinx.coroutines.*
@@ -34,7 +35,11 @@ class LiveWorkout(private val app: SuperApp) {
     var speaker: Speaker? = null
     private var last = elapsedRealtime()
     val fallback get() = prefs.getInt("rest", 60)
-    val label get() = when (clock.phase) {
+    var deskSession: WorkoutSessionEntity? = null
+    val label get() = deskSession?.let {
+        val seconds = (it.deskRemaining(System.currentTimeMillis()) + 999) / 1000
+        if (it.pausedAt != null) "Desk break paused" else "Desk break   ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    } ?: when (clock.phase) {
         Phase.PAUSED -> "CLOCK PAUSED"
         Phase.IDLE -> "SHOT CLOCK   /   30s after recovery"
         Phase.LIFTING -> "LIFTING"
@@ -47,6 +52,7 @@ class LiveWorkout(private val app: SuperApp) {
 
     fun begin(session: WorkoutSessionEntity, target: Int, sensor: String?) {
         if (id != session.id) {
+            deskSession = session.takeIf { it.deskMinutes != null }
             id = session.id
             title = session.title
             threshold = target
@@ -68,6 +74,7 @@ class LiveWorkout(private val app: SuperApp) {
 
     fun end() {
         id = 0
+        deskSession = null
         voice = false
         app.stopService(intent)
     }
