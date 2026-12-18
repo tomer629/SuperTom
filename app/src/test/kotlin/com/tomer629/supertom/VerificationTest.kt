@@ -3,6 +3,8 @@ package com.tomer629.supertom
 import androidx.compose.ui.test.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import com.tomer629.supertom.data.local.WorkoutSessionEntity
+import com.tomer629.supertom.data.local.WorkoutSetEntity
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +20,53 @@ class VerificationTest {
         screen.waitUntil(15_000) {
             screen.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w412dp-h915dp")
+    @Test fun historyAndWorkoutDetail() {
+        awaitText("History")
+        val app = screen.activity.application as SuperApp
+        val train = app.home.train
+        val now = System.currentTimeMillis()
+        val title = "Upper Body + Quads"
+        kotlinx.coroutines.runBlocking {
+            val id = train.add(WorkoutSessionEntity(title = title, startTimeEpochMs = now - 27 * 60_000,
+                endTimeEpochMs = now, pauseTotal = 120_000, workoutRating = 124.8, prCount = 2, dayDelta = 14.2))
+            suspend fun log(name: String, weight: Double?, vararg reps: Int) {
+                val exercise = checkNotNull(train.find(name))
+                reps.forEachIndexed { index, count ->
+                    train.save(WorkoutSetEntity(sessionId = id, exerciseId = exercise.id, setIndex = index,
+                        weightLbs = weight, reps = count, rpe = 8.0 + index * 0.5))
+                }
+            }
+            log("Bench Press (Dumbbell)", 35.0, 12, 11, 10)
+            log("Pull Up", null, 10, 8)
+            log("Bulgarian Split Squat", 25.0, 10, 10)
+            log("Arnold Press (Dumbbell)", 20.0, 10)
+            log("TRX Fallout", null, 8)
+            train.add(WorkoutSessionEntity(title = "Desk Break: Dumbbell Pair", deskMinutes = 2,
+                startTimeEpochMs = now - 3600000, endTimeEpochMs = now - 3480000))
+            train.add(WorkoutSessionEntity(title = "Garage Push", isHistoricalImport = true,
+                startTimeEpochMs = now - 86400000, endTimeEpochMs = now - 85200000))
+        }
+        screen.onNodeWithText("History").performClick()
+        awaitText(title)
+        screen.onNodeWithText("25m • 9 sets • 1,855 lb", substring = true).assertExists()
+        capture("history")
+        screen.onNodeWithText(title).performClick()
+        awaitText("Show 2 more")
+        screen.onNodeWithText("1,855 lb").assertExists()
+        screen.onNodeWithText("35 lb × 12").assertExists()
+        screen.onAllNodesWithText("8.5")[0].assertIsDisplayed()
+        capture("workout-detail")
+        screen.onNodeWithText("Show 2 more").performClick()
+        screen.onNodeWithText("Show less").performClick()
+        screen.onNodeWithContentDescription("More options").performClick()
+        screen.onNodeWithText("Delete session").performClick()
+        screen.onNodeWithText("Delete permanently").performClick()
+        awaitText("Garage Push")
+        screen.onNodeWithText(title).assertDoesNotExist()
     }
 
     private fun capture(name: String) {
@@ -89,6 +138,10 @@ class VerificationTest {
         screen.onNodeWithText("History").performClick()
         awaitText("Push + Quads + Core")
         screen.onNodeWithText("Push + Quads + Core").performClick()
+        awaitText("Bench Press (Dumbbell)")
+        screen.onNodeWithText("0 clock overruns  •  4 skipped").assertDoesNotExist()
+        screen.onNodeWithText("Breakdown").performClick()
+        awaitText("0 clock overruns  •  4 skipped")
         awaitText("Share Box Score")
         screen.onNodeWithText("Done - Return to Today").performScrollTo().performClick()
         awaitText("History")

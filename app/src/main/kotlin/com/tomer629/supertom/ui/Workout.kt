@@ -285,7 +285,7 @@ fun Workout(screen: Screen, today: Today, session: WorkoutSessionEntity) {
                     live.end()
                     val finished = home.train.session(session.id)
                     screen.reload()
-                    screen.box = finished
+                    screen.openBox(finished, expanded = true)
                 }
             }) { Text("Finish and score") }
             if (screen.plans.all { it.sets.isEmpty() }) TextButton({

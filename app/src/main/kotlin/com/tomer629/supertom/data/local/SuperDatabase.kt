@@ -66,6 +66,10 @@ interface TrainingDao {
     suspend fun alternatives(groupId: Long): List<ExerciseEntity>
     @Query("SELECT * FROM sessions WHERE endTimeEpochMs IS NOT NULL ORDER BY startTimeEpochMs DESC")
     suspend fun completed(): List<WorkoutSessionEntity>
+    @Query("""SELECT sessionId, COUNT(*) AS setCount,
+        TOTAL(weightLbs * reps) AS volume FROM work_sets
+        WHERE isCompleted = 1 GROUP BY sessionId""")
+    suspend fun historyTotals(): List<HistoryTotals>
     @Query("""SELECT w.*,s.startTimeEpochMs AS started FROM work_sets w JOIN sessions s ON s.id=w.sessionId
         WHERE w.exerciseId=:id AND s.isHistoricalImport=1 AND w.setType!='WARMUP'
         ORDER BY s.startTimeEpochMs DESC""")
@@ -93,6 +97,8 @@ interface TrainingDao {
         ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
     suspend fun history(exercise: Long, before: Long, imports: Boolean): List<HistoryRow>
 }
+
+data class HistoryTotals(val sessionId: Long, val setCount: Int, val volume: Double)
 
 data class HistoryRow(@Embedded val set: WorkoutSetEntity, val started: Long)
 
