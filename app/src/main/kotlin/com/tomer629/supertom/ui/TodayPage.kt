@@ -91,6 +91,9 @@ fun TodayPage(screen: Screen, data: Today, openBreaks: () -> Unit) {
                 Column(horizontalAlignment = Alignment.End) {
                     Label("READINESS   ${day.readinessTier}", tint)
                     Label("HRV ${day.hrvMs ?: "—"} ms   •   Sleep ${day.sleepSeconds?.div(3600.0).fmt()} h")
+                    if (!short && (day.bodyBattery != null || day.stress != null || day.restingHr != null)) {
+                        Label("BB ${day.bodyBattery ?: "—"}   •   Stress ${day.stress ?: "—"}   •   RHR ${day.restingHr ?: "—"}")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth().clip(Shape).background(Cyan.copy(.10f))

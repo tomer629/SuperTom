@@ -16,8 +16,8 @@ android {
         applicationId = namespace
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
     packaging.jniLibs.excludes += setOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")
     buildTypes.named("release") { ndk.abiFilters.add("arm64-v8a") }
