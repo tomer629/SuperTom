@@ -3,6 +3,7 @@ package com.tomer629.supertom.data.local
 import android.content.Context
 import androidx.room3.*
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.tomer629.supertom.model.Mode
 import kotlinx.coroutines.flow.Flow
 
 @Database(entities = [
@@ -51,6 +52,7 @@ interface TrainingDao {
     @Query("SELECT * FROM preferences WHERE exerciseId=:exercise")
     suspend fun preferences(exercise: Long): List<SetPreference>
     @Query("SELECT * FROM exercises WHERE id=:id") suspend fun exercise(id: Long): ExerciseEntity
+    @Query("SELECT * FROM exercises ORDER BY name") suspend fun allExercises(): List<ExerciseEntity>
     @Query("SELECT * FROM exercises WHERE name=:name COLLATE NOCASE")
     suspend fun find(name: String): ExerciseEntity?
     @Query("SELECT * FROM exercises WHERE needsReview=1") suspend fun unreviewed(): List<ExerciseEntity>
@@ -96,7 +98,39 @@ interface TrainingDao {
         AND s.endTimeEpochMs IS NOT NULL AND (:imports OR s.isHistoricalImport=0)
         ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
     suspend fun history(exercise: Long, before: Long, imports: Boolean): List<HistoryRow>
+
+    @Query("""SELECT w.exerciseId, e.name AS exerciseName, e.scoringMode AS mode,
+        w.weightLbs, w.reps, w.rpe FROM work_sets w
+        JOIN sessions s ON s.id=w.sessionId
+        JOIN exercises e ON e.id=w.exerciseId
+        WHERE s.isHistoricalImport=0 AND s.endTimeEpochMs IS NOT NULL
+        AND w.isCompleted=1 AND w.setType!='WARMUP' AND w.reps IS NOT NULL AND w.reps > 0
+        AND ((s.deskMinutes IS NULL AND s.startTimeEpochMs>=:start AND s.startTimeEpochMs<:end)
+          OR (s.deskMinutes IS NOT NULL AND s.endTimeEpochMs>=:start AND s.endTimeEpochMs<:end))""")
+    suspend fun dayWorkingSets(start: Long, end: Long): List<LoggedEffortRow>
+
+    @Query("""SELECT * FROM sessions WHERE isHistoricalImport=0 AND endTimeEpochMs IS NOT NULL
+        AND ((deskMinutes IS NULL AND startTimeEpochMs>=:start AND startTimeEpochMs<:end)
+          OR (deskMinutes IS NOT NULL AND endTimeEpochMs>=:start AND endTimeEpochMs<:end))
+        ORDER BY startTimeEpochMs DESC""")
+    suspend fun completedInRange(start: Long, end: Long): List<WorkoutSessionEntity>
+
+    @Query("""SELECT COUNT(*) FROM work_sets w JOIN sessions s ON s.id=w.sessionId
+        WHERE s.isHistoricalImport=0 AND s.endTimeEpochMs IS NOT NULL
+        AND w.isCompleted=1 AND w.setType!='WARMUP'
+        AND ((s.deskMinutes IS NULL AND s.startTimeEpochMs>=:start AND s.startTimeEpochMs<:end)
+          OR (s.deskMinutes IS NOT NULL AND s.endTimeEpochMs>=:start AND s.endTimeEpochMs<:end))""")
+    suspend fun workingSetCountInRange(start: Long, end: Long): Int
 }
+
+data class LoggedEffortRow(
+    val exerciseId: Long,
+    val exerciseName: String,
+    val mode: Mode,
+    val weightLbs: Double?,
+    val reps: Int?,
+    val rpe: Double?
+)
 
 data class HistoryTotals(val sessionId: Long, val setCount: Int, val volume: Double)
 
@@ -110,11 +144,18 @@ interface DayDao {
     @Query("SELECT * FROM breaks WHERE dateIso=:date ORDER BY timestampEpochMs DESC,id DESC LIMIT 1")
     suspend fun latest(date: String): DeskBreakLogEntity?
     @Query("SELECT * FROM daily ORDER BY dateIso DESC") suspend fun all(): List<DailyGarminSnapshotEntity>
+    @Query("SELECT * FROM daily WHERE dateIso BETWEEN :fromDate AND :toDate ORDER BY dateIso ASC")
+    suspend fun range(fromDate: String, toDate: String): List<DailyGarminSnapshotEntity>
+    @Query("SELECT DISTINCT dateIso FROM breaks WHERE dateIso BETWEEN :fromDate AND :toDate AND status='COMPLETED'")
+    suspend fun breakDates(fromDate: String, toDate: String): List<String>
     @Query("SELECT MAX(lastSyncMs) FROM daily") suspend fun lastSync(): Long?
     @Query("SELECT count(*) FROM breaks WHERE dateIso=:date AND status='COMPLETED'")
     suspend fun completed(date: String): Int
+    @Query("SELECT count(*) FROM breaks WHERE dateIso=:date AND status='COMPLETED' AND sessionId IS NULL")
+    suspend fun notificationBreaks(date: String): Int
     @Query("""SELECT max(workoutRating) FROM sessions WHERE startTimeEpochMs>=:start
-        AND startTimeEpochMs<:end AND isHistoricalImport=0""")
+        AND startTimeEpochMs<:end AND isHistoricalImport=0 AND endTimeEpochMs IS NOT NULL
+        AND templateId IS NOT NULL AND deskMinutes IS NULL AND workoutRating IS NOT NULL""")
     suspend fun best(start: Long, end: Long): Double?
     // Desk sessions already have a completed break log. Keep equal peaks from distinct efforts.
     @Query("""SELECT peakHr FROM breaks WHERE dateIso=:date AND status='COMPLETED' AND peakHr IS NOT NULL

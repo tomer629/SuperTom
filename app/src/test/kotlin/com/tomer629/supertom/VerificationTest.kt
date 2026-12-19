@@ -82,21 +82,42 @@ class VerificationTest {
     @Test fun phoneLayout() {
         awaitText("History")
         screen.waitUntil(8000) {
-            screen.onAllNodesWithText("DESK BREAKS", substring = true).fetchSemanticsNodes().isNotEmpty()
+            screen.onAllNodesWithText("Start Workout").fetchSemanticsNodes().isNotEmpty()
         }
-        screen.onNodeWithText("DESK BREAKS", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Start Workout").assertIsDisplayed()
         val app = screen.activity.application as SuperApp
         kotlinx.coroutines.runBlocking {
-            app.home.refresh { it.copy(steps = 5200, readinessScoreNormalized = 2.2, hrvMs = 64, sleepSeconds = 29520,
-                bodyBattery = 82, stress = 24, restingHr = 55) }
-            repeat(2) { app.home.recordBreak(com.tomer629.supertom.data.local.BreakStatus.COMPLETED, System.currentTimeMillis()) }
+            val today = java.time.LocalDate.now()
+            for (back in 1L..6L) {
+                val d = today.minusDays(back)
+                app.home.days.save(com.tomer629.supertom.data.local.DailyGarminSnapshotEntity(
+                    dateIso = d.toString(), readinessTier = com.tomer629.supertom.model.Tier.GREEN,
+                    readinessScoreNormalized = 2.0, hrvMs = 59, restingHr = 57, sleepSeconds = 26640,
+                    bodyBattery = 76, stress = 28, steps = 4500, intensityMinutes = 25,
+                    isRestDay = false, restDayTargetMet = false, dayScore = if (back <= 3L) 114.0 else 86.0
+                ))
+            }
+            app.home.refresh { it.copy(steps = 4210, readinessScoreNormalized = 2.2, hrvMs = 64, sleepSeconds = 28080,
+                bodyBattery = 82, stress = 24, restingHr = 55, intensityMinutes = 28) }
+            repeat(3) { app.home.recordBreak(com.tomer629.supertom.data.local.BreakStatus.COMPLETED, System.currentTimeMillis()) }
             app.changed()
         }
-        awaitText("HRV 64 ms   •   Sleep 8.2 h")
-        awaitText("BB 82   •   Stress 24   •   RHR 55")
-        screen.onNodeWithContentDescription("Day Score").performTouchInput { longClick() }
-        screen.onNodeWithText("Rest day target met").performClick()
-        awaitText("DAILY WIN")
+        awaitText("7.8h")
+        awaitText("64 ms")
+        awaitText("55 bpm")
+        // Verify tapping a metric explains what it means.
+        screen.onNodeWithText("HRV").performClick()
+        awaitText("Close")
+        screen.onNodeWithText("Close").performClick()
+        // Verify Start Workout preview switcher does not mutate A/B rotation.
+        screen.onNodeWithText("Start Workout").performClick()
+        awaitText("Begin Workout A")
+        capture("start-workout")
+        screen.onNodeWithText("Workout B").performClick()
+        awaitText("Begin Workout B")
+        screen.onNodeWithContentDescription("Back").performClick()
+        awaitText("THIS WEEK")
+        kotlin.test.assertEquals("A", kotlinx.coroutines.runBlocking { app.home.today().season.nextRotationSlot })
         capture("home-preview")
     }
 
@@ -104,9 +125,9 @@ class VerificationTest {
     @Config(qualifiers = "w320dp-h470dp")
     @Test fun compactPhone() {
         screen.waitUntil(15000) {
-            screen.onAllNodesWithText("DESK BREAKS", substring = true).fetchSemanticsNodes().isNotEmpty()
+            screen.onAllNodesWithText("Start Workout").fetchSemanticsNodes().isNotEmpty()
         }
-        screen.onNodeWithText("DESK BREAKS", substring = true).assertIsDisplayed()
+        screen.onNodeWithText("Start Workout").performScrollTo().assertIsDisplayed()
         capture("compact")
     }
 
@@ -116,16 +137,17 @@ class VerificationTest {
     @Test fun todayThroughBoxScore() {
         awaitText("History")
         screen.waitUntil(15000) {
-            screen.onAllNodesWithText("Start Free-Form").fetchSemanticsNodes().isNotEmpty() ||
-                screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty()
+            screen.onAllNodesWithText("Start Workout").fetchSemanticsNodes().isNotEmpty()
         }
         if (screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isNotEmpty()) {
-            screen.onNodeWithText("Snooze 30m").assertIsDisplayed().performClick()
+            screen.onNodeWithText("Snooze 30m").performScrollTo().performClick()
             screen.waitUntil(15000) { screen.onAllNodesWithText("Snooze 30m").fetchSemanticsNodes().isEmpty() }
         }
-        awaitText("Start Free-Form")
+        awaitText("Start Workout")
         capture("today")
-        screen.onNodeWithText("Start Free-Form").assertIsDisplayed().performClick()
+        screen.onNodeWithText("Start Workout").assertIsDisplayed().performClick()
+        awaitText("Begin Workout A")
+        screen.onNodeWithText("Begin Workout A").performClick()
         awaitText("Bench Press (Dumbbell)")
         screen.onNodeWithText("Bench Press (Dumbbell)").performClick()
         awaitText("lb per dumbbell")
@@ -176,8 +198,10 @@ class VerificationTest {
     }
 
     @Test fun voiceLogCarriesOverrunAndUndoRestoresClock() {
-        awaitText("Start Free-Form")
-        screen.onNodeWithText("Start Free-Form").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("Start Workout")
+        screen.onNodeWithText("Start Workout").performScrollTo().assertIsDisplayed().performClick()
+        awaitText("Begin Workout A")
+        screen.onNodeWithText("Begin Workout A").performClick()
         awaitText("Bench Press (Dumbbell)")
         val app = screen.activity.application as SuperApp
         val live = app.workout
@@ -198,8 +222,8 @@ class VerificationTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w360dp-h780dp")
     @Test fun chooseDeskBreakAndFinishFromToday() {
-        awaitText("Start a Desk Break")
-        screen.onNodeWithText("DESK BREAKS", substring = true).performClick()
+        awaitText("Desk Break (0/4)")
+        screen.onNodeWithText("Desk Break (0/4)").performClick()
         awaitText("Duration")
         capture("desk-library")
         screen.onNodeWithText("Duration").performClick()
@@ -217,7 +241,7 @@ class VerificationTest {
         screen.onNodeWithText("Log reps").performClick()
         awaitText("Finish break")
         screen.onNodeWithText("Finish break").performClick()
-        awaitText("DESK BREAKS   1/4")
+        awaitText("Desk Break (1/4)")
         screen.onNodeWithText("History").performClick()
         awaitText("Band Express")
         screen.onNodeWithText("Band Express").performClick()

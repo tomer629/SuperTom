@@ -28,7 +28,8 @@ class DailyUseTest {
         BreakReceiver().onReceive(app, intent)
         val date = LocalDate.now().toString()
         withTimeout(5000) { while (home.days.completed(date) == 0) delay(20) }
-        assertEquals(9.9, home.days.day(date)!!.dayScore!!, 0.1)
+        val expected = com.tomer629.supertom.scoring.dayRating(0.0, 1, 4, null, false, false, 0, 6000, setUnits = 0.25).score
+        assertEquals(expected, home.days.day(date)!!.dayScore!!, 0.01)
         assertEquals(0.0, home.recordBreak(BreakStatus.COMPLETED, System.currentTimeMillis(), intent.getLongExtra("issued",0)))
         assertEquals(1, home.days.completed(date))
     }
@@ -44,11 +45,13 @@ class DailyUseTest {
         home.advanceDeskBreak(id, 1, null)
         assertTrue(home.plans(session).first().skipped)
         home.advanceDeskBreak(id, 2, 14, 27.5)
-        assertEquals(9.9, home.finishDeskBreak(id, start + 120000), 0.1)
+        val expectedDelta = com.tomer629.supertom.scoring.dayRating(0.0, 1, 4, null, false, false, 0, 6000, setUnits = 1.0).score
+        assertEquals(expectedDelta, home.finishDeskBreak(id, start + 120000), 0.05)
         assertFailsWith<IllegalArgumentException> { home.finishDeskBreak(id, start + 130000) }
         val today = home.today()
         assertEquals(1, today.breaks)
         assertEquals("A", today.template.slot)
+        assertEquals(0, today.weekly.lifts)
         val press = home.training.preview(today.template.id, start + 200000).single { it.exercise.name.startsWith("Arnold") }
         assertEquals(14, press.reps.first())
         assertEquals(27.5, press.rules.first().plannedLbs)
@@ -56,10 +59,11 @@ class DailyUseTest {
         assertNull(result.workoutRating)
         home.remove(result)
         assertEquals(0, home.today().breaks)
-        assertEquals(0.0, home.today().day.compB)
+        assertEquals(0.0, home.today().day.compA)
+        assertEquals(0.0, home.today().day.compC)
     }
 
-    @Test fun livePeakScoresOnceAndGarminUsesTheHigherBonus() = runBlocking {
+    @Test fun livePeakScoresOnceAndGarminUsesTheHigherQuality() = runBlocking {
         val date = LocalDate.now()
         val start = date.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val id = home.startDeskBreak(DeskBreaks.all.first { it.minutes == 1 }, start)
@@ -77,8 +81,12 @@ class DailyUseTest {
         live.end()
         assertEquals(160, home.train.session(id).peakHr)
         assertEquals(160, home.days.latest(date.toString())!!.peakHr)
-        assertEquals(5.0, home.refresh(date) { it.copy(restingHr = 60, intensityMinutes = 20) }.bonus)
-        assertEquals(5.25, home.refresh(date) { it.copy(intensityMinutes = 60) }.bonus)
+        // Live HR peak gives 5/6 quality (~26.39 pts); 20 intensity min gives (20-10)/30 = 1/3 (~10.56 pts).
+        val hrHigher = home.refresh(date) { it.copy(restingHr = 60, intensityMinutes = 20) }
+        assertEquals((5.0 / 6.0) * com.tomer629.supertom.scoring.INTENSITY_MAX, hrHigher.intensity, 0.05)
+        // 40 intensity min gives 1.0 quality (31.67 pts), outranking live HR 5/6.
+        val garminHigher = home.refresh(date) { it.copy(intensityMinutes = 40) }
+        assertEquals(com.tomer629.supertom.scoring.INTENSITY_MAX, garminHigher.intensity, 0.05)
     }
 
     @Test fun workoutPeakUsesUnroundedSevenDayRestingAverage() = runBlocking {
@@ -94,25 +102,83 @@ class DailyUseTest {
             setIndex = 0, reps = 12, weightLbs = 35.0))
         home.finish(id, start + 60000, peakHr = 135)
         assertEquals(135, home.train.session(id).peakHr)
-        // With max 185, 135 is exactly moderate at rest 60, but below it at 60 + 1/3.
-        assertEquals(0.0, home.refresh(date).bonus)
+        // With max 185, 135 is moderate (2.5/6) at rest 60, but below threshold at 60 + 1/3.
+        val beforeAdjust = home.refresh(date)
         home.refresh(date.minusDays(6)) { it.copy(restingHr = 60) }
-        assertEquals(2.5, home.refresh(date).bonus)
+        val afterAdjust = home.refresh(date)
+        assertTrue(afterAdjust.intensity > beforeAdjust.intensity)
+        assertEquals((2.5 / 6.0) * com.tomer629.supertom.scoring.INTENSITY_MAX, afterAdjust.intensity, 0.05)
     }
 
     @Test fun libraryRemainsAvailablePastDailyTarget() = runBlocking {
         val start = LocalDate.now().atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        home.refresh { it.copy(steps = 8000) }
         repeat(4) { home.recordBreak(BreakStatus.COMPLETED, start + it) }
         val routine = DeskBreaks.all.single { it.minutes == 1 }
         val id = home.startDeskBreak(routine, start + 5000)
         home.advanceDeskBreak(id, 1, 20)
-        assertEquals(3.0, home.finishDeskBreak(id, start + 65000), 0.1)
+        val setVolDelta = (0.25 / com.tomer629.supertom.scoring.VOLUME_SET_TARGET) * com.tomer629.supertom.scoring.VOLUME_MAX
+        assertEquals(3.0 + setVolDelta, home.finishDeskBreak(id, start + 65000), 0.1)
         assertEquals(5, home.today().breaks)
         val sixth = home.startDeskBreak(routine, start + 70000)
         home.advanceDeskBreak(sixth, 1, 20)
-        assertEquals(1.5, home.finishDeskBreak(sixth, start + 130000), 0.1)
+        assertEquals(1.5 + setVolDelta, home.finishDeskBreak(sixth, start + 130000), 0.1)
         assertEquals(6, home.today().breaks)
         assertEquals(routine.title, home.train.completed().first().title)
+    }
+
+    @Test fun quickSetFeedsVolumeWithoutRotatingOrCountingAsFormalLift() = runBlocking {
+        val pullUp = checkNotNull(home.train.find("Pull Up"))
+        val bench = checkNotNull(home.train.find("Bench Press (Dumbbell)"))
+        assertFailsWith<IllegalArgumentException> { home.logQuickSet(pullUp.id, 0, null, null) }
+        assertTrue(home.train.completed().isEmpty())
+        val now = LocalDate.now().atTime(11, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val pullDelta = home.logQuickSet(pullUp.id, 10, null, 8.0, now)
+        val benchDelta = home.logQuickSet(bench.id, 10, 45.0, 8.0, now)
+        assertTrue(pullDelta > benchDelta, "Pull-up delta ($pullDelta) should exceed DB bench ($benchDelta)")
+        val today = home.today()
+        assertEquals("A", today.season.nextRotationSlot)
+        assertEquals(0, today.weekly.lifts)
+        assertEquals(2, today.weekly.sets)
+        val sessions = home.train.completed()
+        assertEquals(2, sessions.size)
+        assertTrue(sessions.all { it.isQuickSet() && it.workoutRating == null })
+    }
+
+    @Test fun legacyDailyRowUpgradesOnTodayAndStreakExceedsSevenDays() = runBlocking {
+        val today = LocalDate.now()
+        // Seed 9 consecutive prior Daily Win days so streak > 7 days.
+        for (back in 1L..9L) {
+            val d = today.minusDays(back)
+            home.days.save(DailyGarminSnapshotEntity(
+                dateIso = d.toString(), readinessTier = Tier.GREEN, readinessScoreNormalized = 2.0,
+                hrvMs = 60, restingHr = 56, sleepSeconds = 27000, bodyBattery = 80, stress = 25,
+                steps = 5000, intensityMinutes = 30, isRestDay = false, restDayTargetMet = false,
+                dayScore = 112.0, compA = 2.0, compB = 2.0, compC = 2.0, compD = 1.5
+            ))
+        }
+        // Seed today with an old-scale legacy row (92.0 from 6k steps + good sleep, 0 workouts).
+        home.days.save(DailyGarminSnapshotEntity(
+            dateIso = today.toString(), readinessTier = Tier.GREEN, readinessScoreNormalized = 2.0,
+            hrvMs = 65, restingHr = 54, sleepSeconds = 28800, bodyBattery = 85, stress = 20,
+            steps = 6000, intensityMinutes = 0, isRestDay = false, restDayTargetMet = false,
+            dayScore = 92.0, compA = 2.0, compB = 1.1875, compC = 0.0, compD = 2.375
+        ))
+        val state = home.today(today.atTime(12, 0).atZone(ZoneId.systemDefault()))
+        assertTrue((state.day.dayScore ?: 99.0) < 40.0, "Legacy 92 should recalculate lower, got ${state.day.dayScore}")
+        assertEquals(9, state.trend.streak)
+        assertEquals(60.0, state.baselines.hrvMs!!, 0.01)
+        assertEquals(56.0, state.baselines.restingHr!!, 0.01)
+    }
+
+    @Test fun baselineExcludesTodaysSetsSoFirstSetEffortStaysStable() = runBlocking {
+        val pullUp = checkNotNull(home.train.find("Pull Up"))
+        val today = LocalDate.now()
+        val noon = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val firstDelta = home.logQuickSet(pullUp.id, 10, null, null, noon)
+        val secondDelta = home.logQuickSet(pullUp.id, 10, null, null, noon + 60_000)
+        // Both sets have identical baseline (no prior-day history) -> identical effort delta.
+        assertEquals(firstDelta, secondDelta, 0.01)
     }
 
     @Test fun fiftyMinutesAndSnooze() = runBlocking {

@@ -44,6 +44,7 @@ object DeskBreaks {
     private val push = Movement("Wall Push Up", "Chest", 15, "Place hands against a wall at shoulder height. Bend elbows to approach the wall, then press away.")
     private val jack = Movement("Step Jack", "Cardio", 30, "Step out to one side while raising arms, then step back. Alternate sides. Count each step out.")
     private val twist = Movement("Seated Trunk Turn", "Core", 10, "Sit tall, feet planted. Turn gently to each side and return to center. Count both sides together.")
+    private val pullUp = Movement("Pull Up", "Back", 10, "Start from a full hang, drive elbows down until chin clears the bar, and lower under control.")
 
     val all = listOf(
         Routine("Posture Reset", 2, Intensity.LIGHT, listOf(tuck, squeeze)),
@@ -54,6 +55,7 @@ object DeskBreaks {
         Routine("Seated Reset", 2, Intensity.LIGHT, listOf(twist, squeeze)),
         Routine("Band Express", 1, Intensity.LIGHT, listOf(pull)),
         Routine("Quick Cardio", 2, Intensity.HIGH, listOf(jack, march)),
+        Routine("Pull-Up Sets", 2, Intensity.HIGH, listOf(pullUp)),
         Routine("Hips and Calves", 3, Intensity.LIGHT, listOf(hinge, calf, squat)),
         Routine("Push and Pull", 3, Intensity.MEDIUM, listOf(push, pull, raise)),
         Routine("Dumbbell Pair", 2, Intensity.MEDIUM, listOf(curl, press)),
