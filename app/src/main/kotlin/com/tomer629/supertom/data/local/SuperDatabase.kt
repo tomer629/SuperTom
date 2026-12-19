@@ -109,10 +109,12 @@ interface TrainingDao {
             WHERE w2.exerciseId=:exercise AND w2.isCompleted=1 AND w2.setType!='WARMUP'
             AND w2.reps IS NOT NULL AND w2.reps > 0
             AND s2.isHistoricalImport=0 AND s2.endTimeEpochMs IS NOT NULL
-            AND s2.startTimeEpochMs < :before
-            ORDER BY s2.startTimeEpochMs DESC LIMIT 4
+            AND ((s2.deskMinutes IS NULL AND s2.startTimeEpochMs < :before)
+              OR (s2.deskMinutes IS NOT NULL AND s2.endTimeEpochMs < :before))
+            ORDER BY CASE WHEN s2.deskMinutes IS NULL THEN s2.startTimeEpochMs ELSE s2.endTimeEpochMs END DESC
+            LIMIT 4
         )
-        ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
+        ORDER BY CASE WHEN s.deskMinutes IS NULL THEN s.startTimeEpochMs ELSE s.endTimeEpochMs END DESC, w.setIndex""")
     suspend fun recentBaselineSets(exercise: Long, before: Long): List<HistoryRow>
 
     @Query("""SELECT w.exerciseId, e.name AS exerciseName, e.scoringMode AS mode,
@@ -162,6 +164,8 @@ interface DayDao {
     @Query("SELECT * FROM daily ORDER BY dateIso DESC") suspend fun all(): List<DailyGarminSnapshotEntity>
     @Query("SELECT * FROM daily WHERE dateIso BETWEEN :fromDate AND :toDate ORDER BY dateIso ASC")
     suspend fun range(fromDate: String, toDate: String): List<DailyGarminSnapshotEntity>
+    @Query("SELECT dateIso FROM daily WHERE dayScore >= 100.0 AND dateIso <= :upTo ORDER BY dateIso DESC")
+    suspend fun winningDates(upTo: String): List<String>
     @Query("SELECT DISTINCT dateIso FROM breaks WHERE dateIso BETWEEN :fromDate AND :toDate AND status='COMPLETED'")
     suspend fun breakDates(fromDate: String, toDate: String): List<String>
     @Query("SELECT MAX(lastSyncMs) FROM daily") suspend fun lastSync(): Long?

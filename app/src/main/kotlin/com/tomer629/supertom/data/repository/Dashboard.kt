@@ -167,18 +167,18 @@ class Dashboard(val db: SuperDatabase) {
             days = dots
         )
 
-        // 7-day trend and full Daily Win streak across all stored history.
-        val allDays = days.all()
-        val byDate = allDays.associateBy { LocalDate.parse(it.dateIso) }
+        // 7-day trend and full Daily Win streak without loading full historical entities.
+        val trendDays = days.range(date.minusDays(6).toString(), date.toString()).associateBy { LocalDate.parse(it.dateIso) }
         val points = (6L downTo 0L).map { back ->
             val d = date.minusDays(back)
             TrendPoint(d.toString(), d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US).take(2),
-                byDate[d]?.dayScore, d == date)
+                trendDays[d]?.dayScore, d == date)
         }
         val scored = points.mapNotNull { it.score }
-        var cursor = if ((byDate[date]?.dayScore ?: 0.0) >= 100.0) date else date.minusDays(1)
+        val winDates = days.winningDates(date.toString()).mapTo(HashSet()) { LocalDate.parse(it) }
+        var cursor = if (date in winDates) date else date.minusDays(1)
         var streak = 0
-        while ((byDate[cursor]?.dayScore ?: 0.0) >= 100.0) {
+        while (cursor in winDates) {
             streak++
             cursor = cursor.minusDays(1)
         }

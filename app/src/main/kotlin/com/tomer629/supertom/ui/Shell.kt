@@ -158,9 +158,10 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
         val id = home.training.start(chosen, System.currentTimeMillis(), data.day.readinessTier)
         if (sprint) home.train.update(home.train.session(id).copy(sprint = true))
     }
-    fun logQuickSet(exerciseId: Long, reps: Int, weightLbs: Double?, rpe: Double?) = runTask {
+    fun logQuickSet(exerciseId: Long, reps: Int, weightLbs: Double?, rpe: Double?, onSaved: () -> Unit = {}) = runTask {
         val delta = home.logQuickSet(exerciseId, reps, weightLbs, rpe, System.currentTimeMillis())
         toast("Quick set saved  +${delta.fmt()} pts")
+        onSaved()
     }
 }
 

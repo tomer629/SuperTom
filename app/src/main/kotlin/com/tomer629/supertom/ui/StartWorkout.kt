@@ -223,8 +223,7 @@ fun QuickSetScreen(screen: Screen, exercises: List<ExerciseEntity>, dismiss: () 
         Button(
             onClick = {
                 val ex = selected ?: return@Button
-                screen.logQuickSet(ex.id, repsInt!!, weightVal, rpeVal)
-                dismiss()
+                screen.logQuickSet(ex.id, repsInt!!, weightVal, rpeVal) { dismiss() }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = valid && !screen.busy

@@ -134,14 +134,17 @@ class DailyUseTest {
         assertTrue(home.train.completed().isEmpty())
         val now = LocalDate.now().atTime(11, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pullDelta = home.logQuickSet(pullUp.id, 10, null, 8.0, now)
+        val pullCollisionDelta = home.logQuickSet(pullUp.id, 10, null, 8.0, now)
         val benchDelta = home.logQuickSet(bench.id, 10, 45.0, 8.0, now)
         assertTrue(pullDelta > benchDelta, "Pull-up delta ($pullDelta) should exceed DB bench ($benchDelta)")
+        assertEquals(pullDelta, pullCollisionDelta, 0.01)
         val today = home.today()
         assertEquals("A", today.season.nextRotationSlot)
         assertEquals(0, today.weekly.lifts)
-        assertEquals(2, today.weekly.sets)
+        assertEquals(3, today.weekly.sets)
         val sessions = home.train.completed()
-        assertEquals(2, sessions.size)
+        assertEquals(3, sessions.size)
+        assertEquals(2, sessions.filter { it.title == "Quick Set: Pull Up" }.map { it.startTimeEpochMs }.distinct().size)
         assertTrue(sessions.all { it.isQuickSet() && it.workoutRating == null })
     }
 
@@ -185,6 +188,20 @@ class DailyUseTest {
         // Third set today at 50 lb x 10 must still score 1.0x against yesterday's 500 baseline (not pulled down by 70 lb set).
         val thirdDelta = home.logQuickSet(bench.id, 10, 50.0, null, noon + 120_000)
         assertEquals(firstDelta, thirdDelta, 0.01)
+    }
+
+    @Test fun midnightCrossingDeskBreakExcludedFromItsOwnBaseline() = runBlocking {
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val beforeMidnight = today.atStartOfDay(zone).minusMinutes(1).toInstant().toEpochMilli()
+        val afterMidnight = today.atStartOfDay(zone).plusMinutes(1).toInstant().toEpochMilli()
+        val routine = DeskBreaks.all.single { it.title == "Pull-Up Sets" }
+        val id = home.startDeskBreak(routine, beforeMidnight)
+        home.advanceDeskBreak(id, 1, 10)
+        home.finishDeskBreak(id, afterMidnight)
+        val pullUp = checkNotNull(home.train.find("Pull Up"))
+        val cutoff = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        assertTrue(home.train.recentBaselineSets(pullUp.id, cutoff).isEmpty())
     }
 
     @Test fun fiftyMinutesAndSnooze() = runBlocking {
