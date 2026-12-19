@@ -152,10 +152,16 @@ class Screen(val app: SuperApp, val scope: CoroutineScope) {
             BreakStatus.SNOOZED -> "Snoozed for 30 minutes"
         })
     }
-    fun start(sprint: Boolean = false) = runTask {
+    fun start(sprint: Boolean = false, templateId: Long? = null) = runTask {
         val data = requireNotNull(today)
-        val id = home.training.start(data.template.id, System.currentTimeMillis(), data.day.readinessTier)
+        val chosen = templateId ?: data.template.id
+        val id = home.training.start(chosen, System.currentTimeMillis(), data.day.readinessTier)
         if (sprint) home.train.update(home.train.session(id).copy(sprint = true))
+    }
+    fun logQuickSet(exerciseId: Long, reps: Int, weightLbs: Double?, rpe: Double?, onSaved: () -> Unit = {}) = runTask {
+        val delta = home.logQuickSet(exerciseId, reps, weightLbs, rpe, System.currentTimeMillis())
+        toast("Quick set saved  +${delta.fmt()} pts")
+        onSaved()
     }
 }
 
@@ -185,12 +191,14 @@ fun SuperTom(app: SuperApp) {
     }
     LaunchedEffect(Unit) { screen.checkUpdates(false) }
     var library by rememberSaveable { mutableStateOf(false) }
+    var startWorkout by rememberSaveable { mutableStateOf(false) }
     val garminSetup = screen.modal == "garmin"
-    BackHandler(library || garminSetup || screen.box != null || screen.tab != 0 || screen.active != null) {
+    BackHandler(library || startWorkout || garminSetup || screen.box != null || screen.tab != 0 || screen.active != null) {
         when {
             garminSetup -> screen.modal = null
             screen.box != null -> screen.box = null
             screen.active != null -> screen.modal = "exit"
+            startWorkout -> startWorkout = false
             library -> library = false
             else -> screen.tab = 0
         }
@@ -202,7 +210,7 @@ fun SuperTom(app: SuperApp) {
         val session = screen.active
         val box = screen.box
         Scaffold(containerColor = Base, bottomBar = {
-            if (!library && !garminSetup && session == null && box == null) NavigationBar(containerColor = Tile) {
+            if (!library && !startWorkout && !garminSetup && session == null && box == null) NavigationBar(containerColor = Tile) {
                 listOf("Today", "History", "Settings").forEachIndexed { index, label ->
                     NavigationBarItem(screen.tab == index, { screen.tab = index },
                         icon = { BadgedBox(badge = { if (index == 2 && screen.release != null) Badge() }) {
@@ -221,8 +229,9 @@ fun SuperTom(app: SuperApp) {
                         if (session.deskMinutes != null) ActiveDeskBreak(screen, data, session)
                         else Workout(screen, data, session)
                     }
+                    startWorkout -> StartWorkout(screen, data) { startWorkout = false }
                     library -> DeskBreakLibrary(screen, data) { library = false }
-                    screen.tab == 0 -> TodayPage(screen, data) { library = true }
+                    screen.tab == 0 -> TodayPage(screen, data, openWorkout = { startWorkout = true }, openBreaks = { library = true })
                     screen.tab == 1 -> History(screen, data)
                     else -> Settings(screen, data)
                 }

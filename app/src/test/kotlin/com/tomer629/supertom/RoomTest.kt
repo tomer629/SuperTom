@@ -210,7 +210,8 @@ class RoomTest {
         }
         val rating = days.score(DailyGarminSnapshotEntity(date, Tier.GREEN, CAP, restingHr = 65,
             steps = 6000, intensityMinutes = 0, isRestDay = true, restDayTargetMet = true))
-        assertEquals("158.3", rating.display)
+        val expected = com.tomer629.supertom.scoring.dayRating(CAP, 4, 4, null, true, true, 6000, 6000, setUnits = 1.0)
+        assertEquals(expected.display, rating.display)
         assertEquals(rating.score, db.days().day(date)!!.dayScore)
         assertEquals(Cues(125, 113), days.cues(LocalDate.parse(date)))
     }

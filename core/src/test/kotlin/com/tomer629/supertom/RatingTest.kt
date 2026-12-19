@@ -92,14 +92,62 @@ class RatingTest {
         assertEquals(1.1875, workoutRating(3, listOf(drop)).b, 1e-9)
     }
 
+    @Test fun movementAndEffortTiers() {
+        assertEquals(1.25, movementTier("Pull Up", BODYWEIGHT_REPS))
+        assertEquals(1.25, movementTier("Bulgarian Split Squat", E1RM))
+        assertEquals(1.25, movementTier("Kickstand RDL (Dumbbell)", E1RM))
+        assertEquals(1.0, movementTier("Bench Press (Dumbbell)", TOTAL_EFFECTIVE_VOLUME))
+        assertEquals(1.0, movementTier("Push Up", BODYWEIGHT_REPS))
+        assertEquals(0.75, movementTier("Cross Body Hammer Curl", TOTAL_EFFECTIVE_VOLUME))
+        assertEquals(0.25, movementTier("Wall Push Up", BODYWEIGHT_REPS))
+        assertEquals(0.25, movementTier("Wall Incline Push Up", BODYWEIGHT_REPS))
+        assertEquals(0.25, movementTier("Chin Tuck", BODYWEIGHT_REPS))
+
+        val pullUp = setEffortUnits("Pull Up", BODYWEIGHT_REPS, null, 10, 8.0, null)
+        val workingBench = setEffortUnits("Bench Press (Dumbbell)", TOTAL_EFFECTIVE_VOLUME, 45.0, 10, 8.0, null)
+        val easyBench = setEffortUnits("Bench Press (Dumbbell)", TOTAL_EFFECTIVE_VOLUME, 20.0, 10, null, 450.0)
+        val mobility = setEffortUnits("Wall Push Up", BODYWEIGHT_REPS, null, 15, null, null)
+        assertTrue(pullUp > workingBench)
+        assertTrue(workingBench > easyBench)
+        assertTrue(easyBench > mobility)
+        assertEquals(1.25, pullUp, 1e-9)
+        assertEquals(1.0, workingBench, 1e-9)
+        assertEquals(200.0 / 450.0, easyBench, 1e-9)
+        assertEquals(0.25, mobility, 1e-9)
+        assertTrue(isHighEffortSet(BODYWEIGHT_REPS, null, 10, 8.5, 12.0))
+        assertFalse(isHighEffortSet(BODYWEIGHT_REPS, null, 10, 7.0, 8.0))
+        assertTrue(isHighEffortSet(BODYWEIGHT_REPS, null, 11, null, 10.0))
+        assertFalse(isHighEffortSet(BODYWEIGHT_REPS, null, 10, null, 10.0))
+    }
+
+    @Test fun lazyDayVsEarnedDaysAndZeroStepMaxMovement() {
+        // Lazy day: good sleep (2.0/2.375), 6k steps, 2 light breaks (1.0 set-units), 0 workout, 0 intensity min.
+        val lazy = dayRating(2.0, 2, 4, null, false, false, 6000, 6000, 0, 0.0, setUnits = 1.0)
+        assertTrue(lazy.score in 40.0..50.0, "Expected lazy day ~44-48, got ${lazy.score}")
+        assertFalse(lazy.win)
+
+        // Solid workout day: good sleep, 105-rated workout, 12 set-units, 2 breaks, 4k steps.
+        val liftDay = dayRating(2.0, 2, 4, 105.0, false, false, 4000, 6000, 15, 0.0, setUnits = 12.0)
+        assertTrue(liftDay.win && liftDay.score in 115.0..135.0, "Got ${liftDay.score}")
+
+        // Pure 40-min cardio day: no lifting, 0 steps, 3 breaks, good sleep -> still a Daily Win.
+        val cardioDay = dayRating(2.0, 3, 4, null, false, false, 0, 6000, 40, 5.0, setUnits = 0.0)
+        assertTrue(cardioDay.win && cardioDay.score > 130.0, "Got ${cardioDay.score}")
+
+        // Zero-step day can still max out Daily Movement via extra desk breaks (6/4 breaks).
+        val zeroStepBreaks = dayRating(0.0, 6, 4, null, false, false, 0, 6000)
+        assertEquals(MOVEMENT_MAX, zeroStepBreaks.movement, 1e-9)
+    }
+
     @Test fun overflowHalvesAndDayStaysCapped() {
-        fun day(count: Int) = dayRating(0.0, count, 4, null, false, false, 0, 6000)
-        assertEquals(CAP, day(4).b)
+        fun day(count: Int) = dayRating(0.0, count, 4, null, false, false, 8000, 6000)
+        assertEquals(MOVEMENT_MAX, day(4).movement, 1e-9)
         listOf(3.0, 1.5, 0.75).forEachIndexed { i, points ->
             assertEquals(points, day(5 + i).score - day(4 + i).score, 1e-10)
-            assertEquals(CAP, day(5 + i).b)
+            assertEquals(MOVEMENT_MAX, day(5 + i).movement, 1e-9)
         }
-        assertEquals(PERFECT, dayRating(CAP, 7, 4, PERFECT, false, false, 6000, 6000, 60, 6.0).score)
+        assertEquals(PERFECT, dayRating(CAP, 7, 4, PERFECT, false, false, 8000, 6000, 60, 6.0, 15.0, 5).score, 1e-9)
+        assertEquals("158.3", dayRating(CAP, 6, 4, 140.0, false, false, 8000, 6000, 40, 6.0, 12.0).display)
     }
 
     @Test fun intensityDiminishes() {
@@ -117,18 +165,24 @@ class RatingTest {
         assertEquals(0.0, hrCardioBonus(135, 60, 60))
     }
 
-    @Test fun cardioUsesStrongerSourceOnce() {
+    @Test fun cardioUsesStrongerQualitySourceAndGuardsNonFinite() {
         assertEquals(0.0, dailyHrCardioBonus(emptyList()))
         assertEquals(4.375, dailyHrCardioBonus(listOf(2.5, 0.0, 2.5, 2.5)))
         assertEquals(6.0, dailyHrCardioBonus(listOf(2.5, 5.0)))
-        fun score(minutes: Int) = dayRating(0.0, 0, 4, null, false, false, 0, 6000, minutes, 5.0).score
-        assertEquals(5.0, score(20))
-        assertEquals(5.25, score(60))
+        val liveStronger = dayRating(0.0, 0, 4, null, false, false, 0, 6000, 20, 5.0)
+        assertEquals((5.0 / 6.0) * INTENSITY_MAX, liveStronger.intensity, 1e-9)
+        val garminStronger = dayRating(0.0, 0, 4, null, false, false, 0, 6000, 40, 2.5)
+        assertEquals(INTENSITY_MAX, garminStronger.intensity, 1e-9)
+        val guarded = dayRating(Double.NaN, -2, 4, Double.POSITIVE_INFINITY, false, false, -50, 6000, -10, Double.NaN, Double.NaN, -3)
+        assertEquals(0.0, guarded.score, 1e-9)
     }
 
-    @Test fun perfectDay() = assertEquals("158.3", dayRating(CAP, 5, 4, PERFECT, false, false, 7000, 6000).display)
-    @Test fun salvage() = assertEquals(105.5, dayRating(0.5, 4, 4, 72.0, false, false, 6000, 6000).score, 0.2)
-    @Test fun deskBreak() = assertEquals(9.9, dayRating(0.0, 1, 4, null, true, false, 0, 6000).score, 0.1)
+    @Test fun restDayFloorAndSingleBreakDelta() {
+        val rest = dayRating(2.0, 4, 4, null, true, true, 6000, 6000)
+        assertTrue(rest.volume >= VOLUME_MAX * 0.55 - 1e-9)
+        val oneBreak = dayRating(0.0, 1, 4, null, false, false, 0, 6000, setUnits = 0.25)
+        assertTrue(oneBreak.score in 6.5..7.5, "Got ${oneBreak.score}")
+    }
     @Test fun hr() {
         assertEquals(185, maxHr(null, null, null))
         assertEquals(180, maxHr(40, null, null))

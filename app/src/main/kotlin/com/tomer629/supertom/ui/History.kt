@@ -82,6 +82,7 @@ private fun HistoryCard(session: WorkoutSessionEntity, totals: HistoryTotals?) {
                 fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when {
                 session.deskMinutes != null -> Label("Desk break", Cyan)
+                session.isQuickSet() -> Label("Quick set", Cyan)
                 session.isHistoricalImport -> Label("Hevy", Muted,
                     Modifier.background(Track, Shape).padding(horizontal = 7.dp, vertical = 2.dp))
                 else -> Text(session.workoutRating.fmt(), color = Mint, fontWeight = FontWeight.Bold)
@@ -116,6 +117,7 @@ fun BoxScore(screen: Screen, data: Today, session: WorkoutSessionEntity) {
     val score = session.workoutRating
     val level = when {
         session.deskMinutes != null -> "Desk break"
+        session.isQuickSet() -> "Quick set"
         score == null -> "Hevy import • unrated"
         score >= PERFECT - .00001 -> "Perfect Game"
         score >= 100 -> "Solid Overload"
@@ -180,7 +182,7 @@ fun BoxScore(screen: Screen, data: Today, session: WorkoutSessionEntity) {
                 Label(session.timestamp(fullDate))
             }
             Stats(session, sets)
-            if (score != null || session.deskMinutes != null) {
+            if (score != null || session.deskMinutes != null || session.isQuickSet()) {
                 Panel(accent = Mint, dense = true) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
