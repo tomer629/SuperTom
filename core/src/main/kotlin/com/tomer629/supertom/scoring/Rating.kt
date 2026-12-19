@@ -127,9 +127,10 @@ data class DayScore(
 
 fun movementTier(name: String, mode: Mode): Double {
     val key = name.trim().lowercase(Locale.US)
-    val mobility = listOf("wall push up", "wall push-up", "chin tuck", "shoulder blade squeeze",
+    val isWallPushUp = "wall" in key && ("push up" in key || "push-up" in key || "pushup" in key)
+    val mobility = listOf("chin tuck", "shoulder blade squeeze",
         "wall slide", "seated trunk turn", "band pullapart", "band pull-apart")
-    if (mobility.any { it in key }) return 0.25
+    if (isWallPushUp || mobility.any { it in key }) return 0.25
     val tier1 = listOf("pull up", "pull-up", "pullup", "chin up", "chin-up", "dip",
         "bulgarian split squat", "split squat", "kickstand rdl", "rdl", "deadlift", "barbell squat")
     if (tier1.any { it in key }) return 1.25

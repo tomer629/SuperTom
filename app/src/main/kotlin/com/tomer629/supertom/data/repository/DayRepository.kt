@@ -34,18 +34,16 @@ class DayRepository(private val db: SuperDatabase) {
         })
         val workingSets = train.dayWorkingSets(from, until)
         val baselines = workingSets.map { it.exerciseId to it.mode }.distinct().associate { (exerciseId, mode) ->
-            val prior = train.history(exerciseId, from, false)
+            val prior = train.recentBaselineSets(exerciseId, from)
                 .groupBy { it.set.sessionId }.values
                 .mapNotNull { rows ->
                     val outputs = rows.mapNotNull { row ->
                         val s = row.set
                         val reps = s.reps ?: return@mapNotNull null
-                        if (!s.isCompleted || s.setType == SetType.WARMUP || reps <= 0) null
-                        else setOutput(mode, s.weightLbs, reps)
+                        setOutput(mode, s.weightLbs, reps)
                     }
                     outputs.takeIf { it.isNotEmpty() }?.average()
                 }
-                .take(4)
             exerciseId to prior.takeIf { it.isNotEmpty() }?.average()
         }
         val setUnits = workingSets.sumOf { row ->

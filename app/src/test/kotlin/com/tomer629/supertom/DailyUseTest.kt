@@ -172,13 +172,19 @@ class DailyUseTest {
     }
 
     @Test fun baselineExcludesTodaysSetsSoFirstSetEffortStaysStable() = runBlocking {
-        val pullUp = checkNotNull(home.train.find("Pull Up"))
+        val bench = checkNotNull(home.train.find("Bench Press (Dumbbell)"))
         val today = LocalDate.now()
+        val yesterday = today.minusDays(1).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val noon = today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val firstDelta = home.logQuickSet(pullUp.id, 10, null, null, noon)
-        val secondDelta = home.logQuickSet(pullUp.id, 10, null, null, noon + 60_000)
-        // Both sets have identical baseline (no prior-day history) -> identical effort delta.
-        assertEquals(firstDelta, secondDelta, 0.01)
+        // Seed prior-day baseline: 50 lb x 10 = 500 output.
+        home.logQuickSet(bench.id, 10, 50.0, null, yesterday)
+        // First set today at 50 lb x 10 matches baseline (1.0x effort -> 1.0 set-unit).
+        val firstDelta = home.logQuickSet(bench.id, 10, 50.0, null, noon)
+        // Second set today is much heavier (70 lb x 10 -> 1.15x effort + high-effort quality).
+        home.logQuickSet(bench.id, 10, 70.0, null, noon + 60_000)
+        // Third set today at 50 lb x 10 must still score 1.0x against yesterday's 500 baseline (not pulled down by 70 lb set).
+        val thirdDelta = home.logQuickSet(bench.id, 10, 50.0, null, noon + 120_000)
+        assertEquals(firstDelta, thirdDelta, 0.01)
     }
 
     @Test fun fiftyMinutesAndSnooze() = runBlocking {

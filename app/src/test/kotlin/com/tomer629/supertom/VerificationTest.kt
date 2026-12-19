@@ -115,6 +115,23 @@ class VerificationTest {
         capture("start-workout")
         screen.onNodeWithText("Workout B").performClick()
         awaitText("Begin Workout B")
+        // Regression test: entering dumbbell weight then switching to Pull Up clears weight and saves null.
+        screen.onNodeWithText("Quick Set").performClick()
+        awaitText("Log Quick Set")
+        screen.onNode(hasText("Pull Up") and hasClickAction()).performClick()
+        screen.onNodeWithText("Bench Press (Dumbbell) (Chest)").performClick()
+        awaitText("lb/db")
+        screen.onNodeWithText("lb/db").performTextInput("45")
+        screen.onNode(hasText("Bench Press (Dumbbell)") and hasClickAction()).performClick()
+        screen.onNodeWithText("Pull Up (Back)").performClick()
+        screen.onNodeWithText("Save Quick Set").performClick()
+        screen.waitUntil(8000) { kotlinx.coroutines.runBlocking { app.home.train.completed().isNotEmpty() } }
+        val savedQuickSet = kotlinx.coroutines.runBlocking {
+            val s = app.home.train.completed().first()
+            app.home.train.sets(s.id).single()
+        }
+        kotlin.test.assertNull(savedQuickSet.weightLbs)
+        kotlin.test.assertEquals(10, savedQuickSet.reps)
         screen.onNodeWithContentDescription("Back").performClick()
         awaitText("THIS WEEK")
         kotlin.test.assertEquals("A", kotlinx.coroutines.runBlocking { app.home.today().season.nextRotationSlot })

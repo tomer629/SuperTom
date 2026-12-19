@@ -100,6 +100,7 @@ class RatingTest {
         assertEquals(1.0, movementTier("Push Up", BODYWEIGHT_REPS))
         assertEquals(0.75, movementTier("Cross Body Hammer Curl", TOTAL_EFFECTIVE_VOLUME))
         assertEquals(0.25, movementTier("Wall Push Up", BODYWEIGHT_REPS))
+        assertEquals(0.25, movementTier("Wall Incline Push Up", BODYWEIGHT_REPS))
         assertEquals(0.25, movementTier("Chin Tuck", BODYWEIGHT_REPS))
 
         val pullUp = setEffortUnits("Pull Up", BODYWEIGHT_REPS, null, 10, 8.0, null)

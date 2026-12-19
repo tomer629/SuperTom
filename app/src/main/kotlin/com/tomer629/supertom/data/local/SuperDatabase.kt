@@ -99,6 +99,22 @@ interface TrainingDao {
         ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
     suspend fun history(exercise: Long, before: Long, imports: Boolean): List<HistoryRow>
 
+    @Query("""SELECT w.*, s.startTimeEpochMs AS started FROM work_sets w
+        JOIN sessions s ON s.id=w.sessionId
+        WHERE w.exerciseId=:exercise AND w.isCompleted=1 AND w.setType!='WARMUP'
+        AND w.reps IS NOT NULL AND w.reps > 0
+        AND w.sessionId IN (
+            SELECT DISTINCT s2.id FROM sessions s2
+            JOIN work_sets w2 ON w2.sessionId=s2.id
+            WHERE w2.exerciseId=:exercise AND w2.isCompleted=1 AND w2.setType!='WARMUP'
+            AND w2.reps IS NOT NULL AND w2.reps > 0
+            AND s2.isHistoricalImport=0 AND s2.endTimeEpochMs IS NOT NULL
+            AND s2.startTimeEpochMs < :before
+            ORDER BY s2.startTimeEpochMs DESC LIMIT 4
+        )
+        ORDER BY s.startTimeEpochMs DESC, w.setIndex""")
+    suspend fun recentBaselineSets(exercise: Long, before: Long): List<HistoryRow>
+
     @Query("""SELECT w.exerciseId, e.name AS exerciseName, e.scoringMode AS mode,
         w.weightLbs, w.reps, w.rpe FROM work_sets w
         JOIN sessions s ON s.id=w.sessionId

@@ -42,6 +42,11 @@ fun StartWorkout(screen: Screen, data: Today, back: () -> Unit) {
         Tier.RED -> Red
     }
 
+    if (showQuickSet) {
+        QuickSetScreen(screen, data.exercises) { showQuickSet = false }
+        return
+    }
+
     Column(Modifier.fillMaxSize().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -123,10 +128,6 @@ fun StartWorkout(screen: Screen, data: Today, back: () -> Unit) {
             Text("Begin Workout ${selectedTemplate.slot}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
-
-    if (showQuickSet) {
-        QuickSetDialog(screen, data.exercises) { showQuickSet = false }
-    }
 }
 
 @Composable
@@ -143,7 +144,7 @@ private fun StatusPill(text: String, tint: Color, modifier: Modifier = Modifier)
 }
 
 @Composable
-fun QuickSetDialog(screen: Screen, exercises: List<ExerciseEntity>, dismiss: () -> Unit) {
+fun QuickSetScreen(screen: Screen, exercises: List<ExerciseEntity>, dismiss: () -> Unit) {
     val defaultExercise = remember(exercises) {
         exercises.find { it.name.equals("Pull Up", ignoreCase = true) } ?: exercises.firstOrNull()
     }
@@ -155,34 +156,69 @@ fun QuickSetDialog(screen: Screen, exercises: List<ExerciseEntity>, dismiss: () 
     var rpe by rememberSaveable { mutableStateOf("") }
 
     val repsInt = reps.toIntOrNull()
-    val weightVal = if (weight.isBlank()) null else weight.toDoubleOrNull()
+    val isBodyweight = selected?.scoringMode == Mode.BODYWEIGHT_REPS
+    val weightVal = if (isBodyweight || weight.isBlank()) null else weight.toDoubleOrNull()
     val rpeVal = if (rpe.isBlank()) null else rpe.toDoubleOrNull()
     val valid = selected != null && repsInt in 1..999 &&
-        (weight.isBlank() || (weightVal != null && weightVal > 0.0)) &&
+        (isBodyweight || weight.isBlank() || (weightVal != null && weightVal > 0.0)) &&
         (rpe.isBlank() || (rpeVal != null && rpeVal in 1.0..10.0))
 
-    DialogCard("Log Quick Set", dismiss) {
-        Label("Counts toward Training Volume and Smart Reps history. Does not rotate A/B.")
-        Box(Modifier.fillMaxWidth()) {
-            OutlinedButton({ pickerOpen = true }, Modifier.fillMaxWidth()) {
-                Text(selected?.name ?: "Choose exercise", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Default.ArrowDropDown, null)
-            }
-            DropdownMenu(pickerOpen, { pickerOpen = false }) {
-                exercises.forEach { ex ->
-                    DropdownMenuItem(
-                        text = { Text("${ex.name} (${ex.muscleGroup})") },
-                        onClick = { selectedId = ex.id; pickerOpen = false }
-                    )
+    Column(
+        Modifier.fillMaxSize().imePadding().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(dismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Title("Log Quick Set", Modifier.weight(1f))
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Panel {
+                Label("Counts toward Training Volume and Smart Reps history. Does not rotate A/B or count as a formal weekly lift.")
+                OutlinedButton({ pickerOpen = !pickerOpen }, Modifier.fillMaxWidth()) {
+                    Text(selected?.name ?: "Choose exercise", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, null)
+                }
+                if (pickerOpen) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Base).border(1.dp, Track, RoundedCornerShape(10.dp))
+                            .padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        exercises.forEach { ex ->
+                            val chosen = ex.id == selected?.id
+                            TextButton(
+                                onClick = {
+                                    if (selectedId != ex.id) {
+                                        selectedId = ex.id
+                                        weight = ""
+                                    }
+                                    pickerOpen = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "${ex.name} (${ex.muscleGroup})",
+                                    Modifier.weight(1f),
+                                    color = if (chosen) Mint else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Entry("Reps", reps, { reps = it }, Modifier.weight(1f))
+                    if (!isBodyweight) {
+                        Entry("lb/db", weight, { weight = it }, Modifier.weight(1f), decimal = true)
+                    }
+                    Entry("RPE (opt)", rpe, { rpe = it }, Modifier.weight(1f), decimal = true)
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Entry("Reps", reps, { reps = it }, Modifier.weight(1f))
-            if (selected?.scoringMode != Mode.BODYWEIGHT_REPS) {
-                Entry("lb/db", weight, { weight = it }, Modifier.weight(1f), decimal = true)
-            }
-            Entry("RPE (opt)", rpe, { rpe = it }, Modifier.weight(1f), decimal = true)
         }
         Button(
             onClick = {
@@ -190,10 +226,10 @@ fun QuickSetDialog(screen: Screen, exercises: List<ExerciseEntity>, dismiss: () 
                 screen.logQuickSet(ex.id, repsInt!!, weightVal, rpeVal)
                 dismiss()
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = valid && !screen.busy
         ) {
-            Text("Save Quick Set")
+            Text("Save Quick Set", fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
     }
 }
