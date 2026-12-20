@@ -14,6 +14,7 @@ import java.security.KeyStore
 import java.time.LocalDate
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +86,7 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
     suspend fun configure(key: String?) = withContext(Dispatchers.IO) {
         lock.withLock {
             expire()
+            vault.write("morning_signals", null)
             vault.write("api", key?.trim()?.ifBlank { null })
         }
     }
@@ -116,47 +118,147 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
         throw GarminError("Garmin authorization expired. Check the key in Settings.")
     }
 
-    suspend fun sync(home: Dashboard, full: Boolean, date: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {
+    private data class MorningSignals(
+        val date: String,
+        val sleep: Double? = null,
+        val wakeBattery: Double? = null,
+        val stress: Double? = null,
+        val hrvStatus: Double? = null,
+        val backfillAttempts: Int = 0
+    )
+
+    private fun readMorning(date: LocalDate): MorningSignals {
+        val raw = runCatching { vault.read("morning_signals") }.getOrNull() ?: return MorningSignals(date.toString())
+        val parts = raw.split('|')
+        if (parts.size !in 5..6 || parts[0] != date.toString()) return MorningSignals(date.toString())
+        return MorningSignals(
+            date = parts[0],
+            sleep = parts[1].toDoubleOrNull()?.takeIf { it > 0.0 },
+            wakeBattery = parts[2].toDoubleOrNull(),
+            stress = parts[3].toDoubleOrNull(),
+            hrvStatus = parts[4].toDoubleOrNull(),
+            backfillAttempts = parts.getOrNull(5)?.toIntOrNull() ?: 0
+        )
+    }
+
+    private fun writeMorning(signals: MorningSignals) {
+        val encoded = listOf(
+            signals.date,
+            signals.sleep?.toString().orEmpty(),
+            signals.wakeBattery?.toString().orEmpty(),
+            signals.stress?.toString().orEmpty(),
+            signals.hrvStatus?.toString().orEmpty(),
+            signals.backfillAttempts.toString()
+        ).joinToString("|")
+        try {
+            vault.write("morning_signals", encoded)
+        } catch (_: Exception) {
+            // Non-fatal: readiness still persists in Room.
+        }
+    }
+
+    fun needsMorningBackfill(date: LocalDate, snapshot: com.tomer629.supertom.data.local.DailyGarminSnapshotEntity): Boolean {
+        val cached = readMorning(date)
+        if (cached.backfillAttempts >= 6) return false
+        return (snapshot.sleepSeconds ?: 0) <= 0 || snapshot.hrvMs == null || cached.hrvStatus == null
+    }
+
+    suspend fun sync(home: Dashboard, full: Boolean, date: LocalDate = LocalDate.now(),
+                     onlyBackfillReadiness: Boolean = false) = withContext(Dispatchers.IO) {
         lock.withLock {
             val summary = get("/usersummary-service/usersummary/daily?calendarDate=$date")
             val sleep = if (full) get("/sleep-service/sleep/dailySleep?date=$date", true) else JsonObject()
             val hrv = if (full) get("/hrv-service/hrv/$date", true) else JsonObject()
             val heart = if (full && summary.number("restingHeartRate") == null)
                 get("/wellness-service/wellness/dailyHeartRate?date=$date", true) else JsonObject()
+            val cached = readMorning(date)
+            var updatedSignals = cached
             home.refresh(date) { old ->
                 val steps = summary.number("totalSteps") ?: old.steps
                 val dto = sleep.obj("dailySleepDTO") ?: sleep
-                val seconds = dto.number("sleepTimeSeconds") ?: summary.number("sleepingSeconds") ?: old.sleepSeconds
+                val seconds = dto.number("sleepTimeSeconds")?.takeIf { it > 0 }
+                    ?: summary.number("sleepingSeconds")?.takeIf { it > 0 }
+                    ?: old.sleepSeconds?.takeIf { it > 0 }
+                val sleepSecondsRaw = dto.decimal("sleepTimeSeconds")?.takeIf { it > 0.0 }
+                    ?: summary.decimal("sleepingSeconds")?.takeIf { it > 0.0 }
+                    ?: old.sleepSeconds?.takeIf { it > 0 }?.toDouble()
                 val battery = summary.number("bodyBatteryMostRecentValue") ?: summary.number("bodyBatteryHighestValue")
-                val stress = summary.number("averageStressLevel")
+                val incomingStress = summary.number("averageStressLevel")
                 val nightly = hrv.obj("hrvSummary") ?: hrv
-                // Estimate from available morning signals only. Missing readings have no weight.
-                val readiness = if (!full) null else listOfNotNull(
-                    dto.obj("sleepScores")?.obj("overall")?.number("value")?.div(100.0)
-                        ?: seconds?.let { (it / 28800.0).coerceAtMost(1.0) },
-                    (summary.number("bodyBatteryAtWakeTime") ?: battery)?.div(100.0),
-                    stress?.let { 1.0 - it / 100.0 },
-                    when (nightly.get("status")?.takeIf { it.isJsonPrimitive }?.asString) {
-                        "BALANCED" -> 1.0
-                        "UNBALANCED" -> 0.6
-                        "LOW", "POOR" -> 0.25
-                        else -> null
+                val hrvMs = nightly.number("lastNightAvg") ?: nightly.number("lastNight")
+                    ?: dto.number("avgOvernightHrv") ?: old.hrvMs
+                val incomingHrvStatus = when (nightly.get("status")?.takeIf { it.isJsonPrimitive }?.asString) {
+                    "BALANCED" -> 1.0
+                    "UNBALANCED" -> 0.6
+                    "LOW", "POOR" -> 0.25
+                    else -> null
+                }
+                val incomingSleep = dto.obj("sleepScores")?.obj("overall")?.decimal("value")?.takeIf { it > 0.0 }?.div(100.0)
+                    ?: sleepSecondsRaw?.let { (it / 28800.0).coerceAtMost(1.0) }
+                val authoritativeWakeBattery = (summary.decimal("bodyBatteryAtWakeTime")
+                    ?: summary.decimal("bodyBatteryHighestValue"))?.div(100.0)
+                val fallbackWakeBattery = summary.decimal("bodyBatteryMostRecentValue")?.div(100.0)
+                val incomingStressScore = summary.decimal("averageStressLevel")
+                    ?.let { (1.0 - it / 100.0).coerceIn(0.0, 1.0) }
+
+                val mergedSleep = if (onlyBackfillReadiness) {
+                    when {
+                        incomingSleep != null && (cached.sleep == null || incomingSleep > cached.sleep) -> incomingSleep
+                        else -> cached.sleep ?: incomingSleep
                     }
+                } else {
+                    incomingSleep ?: cached.sleep
+                }
+                val mergedWakeBattery = if (onlyBackfillReadiness) {
+                    authoritativeWakeBattery?.let { maxOf(it, cached.wakeBattery ?: 0.0) }
+                        ?: cached.wakeBattery ?: fallbackWakeBattery
+                } else {
+                    authoritativeWakeBattery ?: fallbackWakeBattery ?: cached.wakeBattery
+                }
+                val mergedStress = if (onlyBackfillReadiness) cached.stress ?: incomingStressScore else incomingStressScore ?: cached.stress
+                val mergedHrvStatus = incomingHrvStatus ?: cached.hrvStatus
+
+                val newScoringSignal = old.readinessScoreNormalized <= 0.0 ||
+                    (mergedSleep != null && (cached.sleep == null || mergedSleep > cached.sleep)) ||
+                    (mergedWakeBattery != null && (cached.wakeBattery == null || (authoritativeWakeBattery != null && mergedWakeBattery > cached.wakeBattery))) ||
+                    (cached.stress == null && mergedStress != null) ||
+                    (cached.hrvStatus == null && mergedHrvStatus != null)
+                val shouldUpdateReadiness = full && (!onlyBackfillReadiness || newScoringSignal)
+                if (full) {
+                    updatedSignals = MorningSignals(
+                        date = date.toString(),
+                        sleep = mergedSleep,
+                        wakeBattery = authoritativeWakeBattery?.let { maxOf(it, cached.wakeBattery ?: 0.0) } ?: cached.wakeBattery,
+                        stress = mergedStress,
+                        hrvStatus = mergedHrvStatus,
+                        backfillAttempts = if (onlyBackfillReadiness) cached.backfillAttempts + 1 else cached.backfillAttempts
+                    )
+                }
+                // Estimate from available morning signals only. Missing readings have no weight.
+                val readiness = if (!shouldUpdateReadiness) null else listOfNotNull(
+                    mergedSleep,
+                    mergedWakeBattery,
+                    mergedStress,
+                    mergedHrvStatus
                 ).takeIf { it.isNotEmpty() }?.average()?.coerceIn(0.0, 1.0)?.times(CAP)
                 val moderate = summary.number("moderateIntensityMinutes")
                 val vigorous = summary.number("vigorousIntensityMinutes")
                 old.copy(readinessScoreNormalized = readiness ?: old.readinessScoreNormalized,
-                    steps = steps, sleepSeconds = seconds, hrvMs = nightly.number("lastNightAvg") ?: old.hrvMs,
+                    steps = steps, sleepSeconds = seconds, hrvMs = hrvMs,
                     restingHr = summary.number("restingHeartRate") ?: heart.number("restingHeartRate") ?: old.restingHr,
-                    bodyBattery = battery ?: old.bodyBattery, stress = stress ?: old.stress,
+                    bodyBattery = battery ?: old.bodyBattery, stress = incomingStress ?: old.stress,
                     intensityMinutes = summary.number("intensityMinutes") ?: if (moderate == null && vigorous == null)
                         old.intensityMinutes else (moderate ?: 0) + 2 * (vigorous ?: 0),
                     lastSyncMs = now(), lastMovementMs = if (steps > old.steps) now() else old.lastMovementMs)
             }
+            if (full) writeMorning(updatedSignals)
         }
     }
 }
 
-private fun JsonObject.number(key: String) = get(key)?.takeIf { it.isJsonPrimitive }
-    ?.asString?.toIntOrNull()?.takeIf { it >= 0 }
+private fun JsonObject.decimal(key: String) = get(key)?.takeIf { it.isJsonPrimitive }
+    ?.asString?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+
+private fun JsonObject.number(key: String) = decimal(key)
+    ?.takeIf { it <= Int.MAX_VALUE.toDouble() }?.roundToInt()
 private fun JsonObject.obj(key: String) = get(key)?.takeIf { it.isJsonObject }?.asJsonObject

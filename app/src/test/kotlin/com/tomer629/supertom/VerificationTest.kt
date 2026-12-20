@@ -31,6 +31,7 @@ class VerificationTest {
         val now = System.currentTimeMillis()
         val title = "Upper Body + Quads"
         kotlinx.coroutines.runBlocking {
+            app.home.training.initialize()
             val id = train.add(WorkoutSessionEntity(title = title, startTimeEpochMs = now - 27 * 60_000,
                 endTimeEpochMs = now, pauseTotal = 120_000, workoutRating = 124.8, prCount = 2, dayDelta = 14.2))
             suspend fun log(name: String, weight: Double?, vararg reps: Int) {
@@ -105,9 +106,14 @@ class VerificationTest {
         awaitText("7.8h")
         awaitText("64 ms")
         awaitText("55 bpm")
-        // Verify tapping a metric explains what it means.
+        // Verify tapping a metric explains what it means, and tapping READINESS opens readiness info.
         screen.onNodeWithText("HRV").performClick()
         awaitText("Close")
+        screen.onNodeWithText("Close").performClick()
+        screen.onNodeWithText("READINESS", substring = true).performClick()
+        screen.waitUntil(8000) {
+            screen.onAllNodesWithText("GREEN: 84%+", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         screen.onNodeWithText("Close").performClick()
         // Verify Start Workout preview switcher does not mutate A/B rotation.
         screen.onNodeWithText("Start Workout").performClick()

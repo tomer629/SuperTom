@@ -262,6 +262,105 @@ class DailyUseTest {
         assertEquals(Tier.GREEN, data.readinessTier)
     }
 
+    @Test fun garminSyncUsesMorningPeakBatteryAndParsesFloatOrFallbackHrv() = runBlocking {
+        val client = Garmin(MemoryVault(), Transport { path, method, _ ->
+            Response(200, when {
+                method == "POST" -> "a.b.c"
+                path.contains("usersummary") -> """{"totalSteps":4200,"restingHeartRate":54,"bodyBatteryMostRecentValue":25,"bodyBatteryHighestValue":88,"averageStressLevel":22}"""
+                path.contains("sleep-service") -> """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}"""
+                else -> """{"hrvSummary":{"lastNightAvg":55.4,"status":"BALANCED"}}"""
+            })
+        })
+        client.configure("sample")
+        client.sync(home, true)
+        val first = home.snapshot()
+        assertEquals(25, first.bodyBattery)
+        assertEquals(55, first.hrvMs)
+        assertEquals(Tier.GREEN, first.readinessTier)
+
+        val fallbackClient = Garmin(MemoryVault(), Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("hrv-service") -> Response(404, "")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":4200,"bodyBatteryMostRecentValue":30,"bodyBatteryHighestValue":90,"averageStressLevel":20}""")
+                else -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}""")
+            }
+        })
+        fallbackClient.configure("sample")
+        val tomorrow = LocalDate.now().plusDays(1)
+        fallbackClient.sync(home, true, tomorrow)
+        val second = home.snapshot(tomorrow)
+        assertEquals(59, second.hrvMs)
+        assertEquals(Tier.GREEN, second.readinessTier)
+
+        // Multi-step backfill: morning sync (with avgOvernightHrv only, no status) -> unsuccessful midday retry
+        // with high daytime stress -> later successful HRV status backfill. Original morning stress stays intact
+        // AND needsMorningBackfill stays true until HRV status arrives.
+        val sharedVault = MemoryVault()
+        var phase = 0
+        val stagedClient = Garmin(sharedVault, Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                phase == 0 && path.contains("hrv-service") -> Response(404, "")
+                phase == 0 && path.contains("usersummary") -> Response(200, """{"totalSteps":1000,"bodyBatteryAtWakeTime":90,"averageStressLevel":15}""")
+                phase == 0 -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}""")
+                phase == 1 && path.contains("usersummary") -> Response(200, """{"totalSteps":3500,"bodyBatteryMostRecentValue":30,"averageStressLevel":65}""")
+                phase == 1 -> Response(404, "")
+                path.contains("hrv-service") -> Response(200, """{"hrvSummary":{"lastNightAvg":55.4,"status":"BALANCED"}}""")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":4200,"bodyBatteryMostRecentValue":25,"averageStressLevel":75}""")
+                else -> Response(404, "")
+            }
+        })
+        stagedClient.configure("sample")
+        val dayAfter = LocalDate.now().plusDays(2)
+        stagedClient.sync(home, true, dayAfter)
+        val afterMorning = home.snapshot(dayAfter)
+        val morningScore = afterMorning.readinessScoreNormalized
+        assertEquals(59, afterMorning.hrvMs)
+        assertEquals(Tier.GREEN, afterMorning.readinessTier)
+        assertTrue(stagedClient.needsMorningBackfill(dayAfter, afterMorning))
+
+        phase = 1
+        stagedClient.sync(home, true, dayAfter, onlyBackfillReadiness = true)
+        val afterFailedRetry = home.snapshot(dayAfter)
+        assertEquals(morningScore, afterFailedRetry.readinessScoreNormalized, 1e-9)
+        assertEquals(65, afterFailedRetry.stress)
+        assertTrue(stagedClient.needsMorningBackfill(dayAfter, afterFailedRetry))
+
+        phase = 2
+        stagedClient.sync(home, true, dayAfter, onlyBackfillReadiness = true)
+        val afterLateHrv = home.snapshot(dayAfter)
+        assertEquals(55, afterLateHrv.hrvMs)
+        assertEquals(Tier.GREEN, afterLateHrv.readinessTier)
+        assertFalse(stagedClient.needsMorningBackfill(dayAfter, afterLateHrv))
+        // avg(sleep 1.0, wakeBattery 0.90, morningStress 0.85, hrvStatus 1.0) * CAP = 0.9375 * 2.375 = 2.2265625
+        val expectedReadiness = listOf(1.0, 0.90, 0.85, 1.0).average() * com.tomer629.supertom.scoring.CAP
+        assertEquals(expectedReadiness, afterLateHrv.readinessScoreNormalized, 1e-6)
+
+        // Zero sleepingSeconds in early morning summary must be treated as missing and replaced once sleep uploads.
+        val zeroSleepVault = MemoryVault()
+        var sleepReady = false
+        val zeroSleepClient = Garmin(zeroSleepVault, Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":500,"sleepingSeconds":0,"bodyBatteryAtWakeTime":88,"averageStressLevel":20}""")
+                path.contains("sleep-service") && sleepReady -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800}}""")
+                else -> Response(404, "")
+            }
+        })
+        zeroSleepClient.configure("sample")
+        val dayZero = LocalDate.now().plusDays(3)
+        zeroSleepClient.sync(home, true, dayZero)
+        assertNull(home.snapshot(dayZero).sleepSeconds)
+        assertTrue(zeroSleepClient.needsMorningBackfill(dayZero, home.snapshot(dayZero)))
+        sleepReady = true
+        zeroSleepClient.sync(home, true, dayZero, onlyBackfillReadiness = true)
+        val afterSleep = home.snapshot(dayZero)
+        assertEquals(28800, afterSleep.sleepSeconds)
+        assertEquals(Tier.GREEN, afterSleep.readinessTier)
+        assertEquals(listOf(1.0, 0.88, 0.80).average() * com.tomer629.supertom.scoring.CAP, afterSleep.readinessScoreNormalized, 1e-6)
+    }
+
     @Test fun replanAndScoreWithSnapshot() = runBlocking {
         val id = home.training.start(home.today().template.id, System.currentTimeMillis(), Tier.YELLOW)
         home.change(id, 1, count=2, pins=listOf(13,11))

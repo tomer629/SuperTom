@@ -41,7 +41,9 @@ class WellnessWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (morning || work) {
             try {
                 if (app.garmin.configured()) {
-                    app.garmin.sync(home, morning)
+                    val snapshot = home.snapshot(now.toLocalDate())
+                    val full = morning || app.garmin.needsMorningBackfill(now.toLocalDate(), snapshot)
+                    app.garmin.sync(home, full, onlyBackfillReadiness = !morning)
                     app.status.edit().apply {
                         if (morning) putString("morning", date)
                         putBoolean("offline", false)
