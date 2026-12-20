@@ -117,7 +117,8 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
         throw GarminError("Garmin authorization expired. Check the key in Settings.")
     }
 
-    suspend fun sync(home: Dashboard, full: Boolean, date: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {
+    suspend fun sync(home: Dashboard, full: Boolean, date: LocalDate = LocalDate.now(),
+                     onlyBackfillReadiness: Boolean = false) = withContext(Dispatchers.IO) {
         lock.withLock {
             val summary = get("/usersummary-service/usersummary/daily?calendarDate=$date")
             val sleep = if (full) get("/sleep-service/sleep/dailySleep?date=$date", true) else JsonObject()
@@ -129,16 +130,23 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                 val dto = sleep.obj("dailySleepDTO") ?: sleep
                 val seconds = dto.number("sleepTimeSeconds") ?: summary.number("sleepingSeconds") ?: old.sleepSeconds
                 val battery = summary.number("bodyBatteryMostRecentValue") ?: summary.number("bodyBatteryHighestValue")
-                val wakeBattery = summary.number("bodyBatteryAtWakeTime") ?: summary.number("bodyBatteryHighestValue") ?: battery
-                val stress = summary.number("averageStressLevel")
+                val wakeBattery = summary.number("bodyBatteryAtWakeTime")
+                    ?: summary.number("bodyBatteryHighestValue") ?: battery ?: old.bodyBattery
+                val stress = summary.number("averageStressLevel") ?: old.stress
                 val nightly = hrv.obj("hrvSummary") ?: hrv
+                val hrvMs = nightly.number("lastNightAvg") ?: nightly.number("lastNight")
+                    ?: dto.number("avgOvernightHrv") ?: old.hrvMs
+                val hrvStatus = nightly.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+                val newMorningData = (old.sleepSeconds == null && seconds != null) ||
+                    (old.hrvMs == null && hrvMs != null) || old.readinessScoreNormalized <= 0.0
+                val shouldUpdateReadiness = full && (!onlyBackfillReadiness || newMorningData)
                 // Estimate from available morning signals only. Missing readings have no weight.
-                val readiness = if (!full) null else listOfNotNull(
+                val readiness = if (!shouldUpdateReadiness) null else listOfNotNull(
                     dto.obj("sleepScores")?.obj("overall")?.number("value")?.div(100.0)
                         ?: seconds?.let { (it / 28800.0).coerceAtMost(1.0) },
                     wakeBattery?.div(100.0),
                     stress?.let { 1.0 - it / 100.0 },
-                    when (nightly.get("status")?.takeIf { it.isJsonPrimitive }?.asString) {
+                    when (hrvStatus) {
                         "BALANCED" -> 1.0
                         "UNBALANCED" -> 0.6
                         "LOW", "POOR" -> 0.25
@@ -147,12 +155,10 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                 ).takeIf { it.isNotEmpty() }?.average()?.coerceIn(0.0, 1.0)?.times(CAP)
                 val moderate = summary.number("moderateIntensityMinutes")
                 val vigorous = summary.number("vigorousIntensityMinutes")
-                val hrvMs = nightly.number("lastNightAvg") ?: nightly.number("lastNight")
-                    ?: dto.number("avgOvernightHrv") ?: old.hrvMs
                 old.copy(readinessScoreNormalized = readiness ?: old.readinessScoreNormalized,
                     steps = steps, sleepSeconds = seconds, hrvMs = hrvMs,
                     restingHr = summary.number("restingHeartRate") ?: heart.number("restingHeartRate") ?: old.restingHr,
-                    bodyBattery = battery ?: old.bodyBattery, stress = stress ?: old.stress,
+                    bodyBattery = battery ?: old.bodyBattery, stress = stress,
                     intensityMinutes = summary.number("intensityMinutes") ?: if (moderate == null && vigorous == null)
                         old.intensityMinutes else (moderate ?: 0) + 2 * (vigorous ?: 0),
                     lastSyncMs = now(), lastMovementMs = if (steps > old.steps) now() else old.lastMovementMs)
@@ -162,5 +168,7 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
 }
 
 private fun JsonObject.number(key: String) = get(key)?.takeIf { it.isJsonPrimitive }
-    ?.asString?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt()
+    ?.asString?.toDoubleOrNull()
+    ?.takeIf { it.isFinite() && it >= 0.0 && it <= Int.MAX_VALUE.toDouble() }
+    ?.roundToInt()
 private fun JsonObject.obj(key: String) = get(key)?.takeIf { it.isJsonObject }?.asJsonObject

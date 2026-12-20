@@ -392,8 +392,10 @@ fun TodayPage(screen: Screen, data: Today, openWorkout: () -> Unit, openBreaks: 
 
     if (showReadinessInfo) {
         val pct = (day.readinessScoreNormalized / CAP * 100.0).coerceIn(0.0, 100.0).roundToInt()
+        val hasMorningSignals = day.sleepSeconds != null || day.hrvMs != null ||
+            day.bodyBattery != null || day.stress != null || day.readinessScoreNormalized > 0.0
         val guidance = when {
-            day.readinessScoreNormalized <= 0.0 -> "No morning Garmin signals synced yet. Tap the refresh icon after your watch syncs to Garmin Connect."
+            !hasMorningSignals -> "No morning Garmin signals synced yet. Tap the refresh icon after your watch syncs to Garmin Connect."
             day.readinessTier == Tier.GREEN -> "Well recovered: great day to push for overload and PRs."
             day.readinessTier == Tier.YELLOW -> "Moderate recovery: train normally and watch pacing."
             else -> "Low recovery: prioritize lighter work, mobility, or active recovery today."

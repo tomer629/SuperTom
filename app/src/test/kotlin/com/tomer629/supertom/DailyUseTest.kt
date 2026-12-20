@@ -292,6 +292,35 @@ class DailyUseTest {
         val second = home.snapshot(tomorrow)
         assertEquals(59, second.hrvMs)
         assertEquals(Tier.GREEN, second.readinessTier)
+
+        // Backfill retry with still-missing HRV and higher afternoon stress preserves existing morning readiness.
+        val dayAfter = LocalDate.now().plusDays(2)
+        val initialNoHrv = Garmin(MemoryVault(), Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("hrv-service") -> Response(404, "")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":1000,"bodyBatteryAtWakeTime":90,"averageStressLevel":15}""")
+                else -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800}}""")
+            }
+        })
+        initialNoHrv.configure("sample")
+        initialNoHrv.sync(home, true, dayAfter)
+        val morningScore = home.snapshot(dayAfter).readinessScoreNormalized
+        assertEquals(Tier.GREEN, home.snapshot(dayAfter).readinessTier)
+
+        val partialRetry = Garmin(MemoryVault(), Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":3500,"bodyBatteryMostRecentValue":30,"averageStressLevel":65}""")
+                else -> Response(404, "")
+            }
+        })
+        partialRetry.configure("sample")
+        partialRetry.sync(home, true, dayAfter, onlyBackfillReadiness = true)
+        val afterRetry = home.snapshot(dayAfter)
+        assertEquals(morningScore, afterRetry.readinessScoreNormalized, 1e-9)
+        assertEquals(28800, afterRetry.sleepSeconds)
+        assertEquals(3500, afterRetry.steps)
     }
 
     @Test fun replanAndScoreWithSnapshot() = runBlocking {
