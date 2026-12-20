@@ -336,6 +336,29 @@ class DailyUseTest {
         // avg(sleep 1.0, wakeBattery 0.90, morningStress 0.85, hrvStatus 1.0) * CAP = 0.9375 * 2.375 = 2.2265625
         val expectedReadiness = listOf(1.0, 0.90, 0.85, 1.0).average() * com.tomer629.supertom.scoring.CAP
         assertEquals(expectedReadiness, afterLateHrv.readinessScoreNormalized, 1e-6)
+
+        // Zero sleepingSeconds in early morning summary must be treated as missing and replaced once sleep uploads.
+        val zeroSleepVault = MemoryVault()
+        var sleepReady = false
+        val zeroSleepClient = Garmin(zeroSleepVault, Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":500,"sleepingSeconds":0,"bodyBatteryAtWakeTime":88,"averageStressLevel":20}""")
+                path.contains("sleep-service") && sleepReady -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800}}""")
+                else -> Response(404, "")
+            }
+        })
+        zeroSleepClient.configure("sample")
+        val dayZero = LocalDate.now().plusDays(3)
+        zeroSleepClient.sync(home, true, dayZero)
+        assertNull(home.snapshot(dayZero).sleepSeconds)
+        assertTrue(zeroSleepClient.needsMorningBackfill(dayZero, home.snapshot(dayZero)))
+        sleepReady = true
+        zeroSleepClient.sync(home, true, dayZero, onlyBackfillReadiness = true)
+        val afterSleep = home.snapshot(dayZero)
+        assertEquals(28800, afterSleep.sleepSeconds)
+        assertEquals(Tier.GREEN, afterSleep.readinessTier)
+        assertEquals(listOf(1.0, 0.88, 0.80).average() * com.tomer629.supertom.scoring.CAP, afterSleep.readinessScoreNormalized, 1e-6)
     }
 
     @Test fun replanAndScoreWithSnapshot() = runBlocking {

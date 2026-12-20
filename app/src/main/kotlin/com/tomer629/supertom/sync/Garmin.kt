@@ -123,19 +123,21 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
         val sleep: Double? = null,
         val wakeBattery: Double? = null,
         val stress: Double? = null,
-        val hrvStatus: Double? = null
+        val hrvStatus: Double? = null,
+        val backfillAttempts: Int = 0
     )
 
     private fun readMorning(date: LocalDate): MorningSignals {
         val raw = runCatching { vault.read("morning_signals") }.getOrNull() ?: return MorningSignals(date.toString())
         val parts = raw.split('|')
-        if (parts.size != 5 || parts[0] != date.toString()) return MorningSignals(date.toString())
+        if (parts.size !in 5..6 || parts[0] != date.toString()) return MorningSignals(date.toString())
         return MorningSignals(
             date = parts[0],
-            sleep = parts[1].toDoubleOrNull(),
+            sleep = parts[1].toDoubleOrNull()?.takeIf { it > 0.0 },
             wakeBattery = parts[2].toDoubleOrNull(),
             stress = parts[3].toDoubleOrNull(),
-            hrvStatus = parts[4].toDoubleOrNull()
+            hrvStatus = parts[4].toDoubleOrNull(),
+            backfillAttempts = parts.getOrNull(5)?.toIntOrNull() ?: 0
         )
     }
 
@@ -145,14 +147,20 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
             signals.sleep?.toString().orEmpty(),
             signals.wakeBattery?.toString().orEmpty(),
             signals.stress?.toString().orEmpty(),
-            signals.hrvStatus?.toString().orEmpty()
+            signals.hrvStatus?.toString().orEmpty(),
+            signals.backfillAttempts.toString()
         ).joinToString("|")
-        runCatching { vault.write("morning_signals", encoded) }
+        try {
+            vault.write("morning_signals", encoded)
+        } catch (_: Exception) {
+            // Non-fatal: readiness still persists in Room.
+        }
     }
 
     fun needsMorningBackfill(date: LocalDate, snapshot: com.tomer629.supertom.data.local.DailyGarminSnapshotEntity): Boolean {
         val cached = readMorning(date)
-        return snapshot.sleepSeconds == null || snapshot.hrvMs == null || cached.hrvStatus == null
+        if (cached.backfillAttempts >= 6) return false
+        return (snapshot.sleepSeconds ?: 0) <= 0 || snapshot.hrvMs == null || cached.hrvStatus == null
     }
 
     suspend fun sync(home: Dashboard, full: Boolean, date: LocalDate = LocalDate.now(),
@@ -168,9 +176,12 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
             home.refresh(date) { old ->
                 val steps = summary.number("totalSteps") ?: old.steps
                 val dto = sleep.obj("dailySleepDTO") ?: sleep
-                val seconds = dto.number("sleepTimeSeconds") ?: summary.number("sleepingSeconds") ?: old.sleepSeconds
-                val sleepSecondsRaw = dto.decimal("sleepTimeSeconds") ?: summary.decimal("sleepingSeconds")
-                    ?: old.sleepSeconds?.toDouble()
+                val seconds = dto.number("sleepTimeSeconds")?.takeIf { it > 0 }
+                    ?: summary.number("sleepingSeconds")?.takeIf { it > 0 }
+                    ?: old.sleepSeconds?.takeIf { it > 0 }
+                val sleepSecondsRaw = dto.decimal("sleepTimeSeconds")?.takeIf { it > 0.0 }
+                    ?: summary.decimal("sleepingSeconds")?.takeIf { it > 0.0 }
+                    ?: old.sleepSeconds?.takeIf { it > 0 }?.toDouble()
                 val battery = summary.number("bodyBatteryMostRecentValue") ?: summary.number("bodyBatteryHighestValue")
                 val incomingStress = summary.number("averageStressLevel")
                 val nightly = hrv.obj("hrvSummary") ?: hrv
@@ -182,28 +193,34 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                     "LOW", "POOR" -> 0.25
                     else -> null
                 }
-                val incomingSleep = dto.obj("sleepScores")?.obj("overall")?.decimal("value")?.div(100.0)
+                val incomingSleep = dto.obj("sleepScores")?.obj("overall")?.decimal("value")?.takeIf { it > 0.0 }?.div(100.0)
                     ?: sleepSecondsRaw?.let { (it / 28800.0).coerceAtMost(1.0) }
-                val incomingWakeBattery = (summary.decimal("bodyBatteryAtWakeTime")
-                    ?: summary.decimal("bodyBatteryHighestValue")
-                    ?: summary.decimal("bodyBatteryMostRecentValue"))?.div(100.0)
+                val authoritativeWakeBattery = (summary.decimal("bodyBatteryAtWakeTime")
+                    ?: summary.decimal("bodyBatteryHighestValue"))?.div(100.0)
+                val fallbackWakeBattery = summary.decimal("bodyBatteryMostRecentValue")?.div(100.0)
                 val incomingStressScore = summary.decimal("averageStressLevel")
                     ?.let { (1.0 - it / 100.0).coerceIn(0.0, 1.0) }
 
-                val mergedSleep = if (onlyBackfillReadiness) cached.sleep ?: incomingSleep else incomingSleep ?: cached.sleep
-                val mergedWakeBattery = if (onlyBackfillReadiness) {
-                    cached.wakeBattery
-                        ?: (summary.decimal("bodyBatteryAtWakeTime") ?: summary.decimal("bodyBatteryHighestValue"))?.div(100.0)
-                        ?: incomingWakeBattery
+                val mergedSleep = if (onlyBackfillReadiness) {
+                    when {
+                        incomingSleep != null && (cached.sleep == null || incomingSleep > cached.sleep) -> incomingSleep
+                        else -> cached.sleep ?: incomingSleep
+                    }
                 } else {
-                    incomingWakeBattery ?: cached.wakeBattery
+                    incomingSleep ?: cached.sleep
+                }
+                val mergedWakeBattery = if (onlyBackfillReadiness) {
+                    authoritativeWakeBattery?.let { maxOf(it, cached.wakeBattery ?: 0.0) }
+                        ?: cached.wakeBattery ?: fallbackWakeBattery
+                } else {
+                    authoritativeWakeBattery ?: fallbackWakeBattery ?: cached.wakeBattery
                 }
                 val mergedStress = if (onlyBackfillReadiness) cached.stress ?: incomingStressScore else incomingStressScore ?: cached.stress
                 val mergedHrvStatus = incomingHrvStatus ?: cached.hrvStatus
 
                 val newScoringSignal = old.readinessScoreNormalized <= 0.0 ||
-                    (cached.sleep == null && mergedSleep != null) ||
-                    (cached.wakeBattery == null && mergedWakeBattery != null) ||
+                    (mergedSleep != null && (cached.sleep == null || mergedSleep > cached.sleep)) ||
+                    (mergedWakeBattery != null && (cached.wakeBattery == null || (authoritativeWakeBattery != null && mergedWakeBattery > cached.wakeBattery))) ||
                     (cached.stress == null && mergedStress != null) ||
                     (cached.hrvStatus == null && mergedHrvStatus != null)
                 val shouldUpdateReadiness = full && (!onlyBackfillReadiness || newScoringSignal)
@@ -211,9 +228,10 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                     updatedSignals = MorningSignals(
                         date = date.toString(),
                         sleep = mergedSleep,
-                        wakeBattery = mergedWakeBattery,
+                        wakeBattery = authoritativeWakeBattery?.let { maxOf(it, cached.wakeBattery ?: 0.0) } ?: cached.wakeBattery,
                         stress = mergedStress,
-                        hrvStatus = mergedHrvStatus
+                        hrvStatus = mergedHrvStatus,
+                        backfillAttempts = if (onlyBackfillReadiness) cached.backfillAttempts + 1 else cached.backfillAttempts
                     )
                 }
                 // Estimate from available morning signals only. Missing readings have no weight.

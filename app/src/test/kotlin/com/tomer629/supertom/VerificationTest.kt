@@ -31,6 +31,7 @@ class VerificationTest {
         val now = System.currentTimeMillis()
         val title = "Upper Body + Quads"
         kotlinx.coroutines.runBlocking {
+            app.home.training.initialize()
             val id = train.add(WorkoutSessionEntity(title = title, startTimeEpochMs = now - 27 * 60_000,
                 endTimeEpochMs = now, pauseTotal = 120_000, workoutRating = 124.8, prCount = 2, dayDelta = 14.2))
             suspend fun log(name: String, weight: Double?, vararg reps: Int) {
