@@ -293,52 +293,49 @@ class DailyUseTest {
         assertEquals(59, second.hrvMs)
         assertEquals(Tier.GREEN, second.readinessTier)
 
-        // Backfill retry with still-missing HRV and higher afternoon stress preserves existing morning readiness.
-        val dayAfter = LocalDate.now().plusDays(2)
-        val initialNoHrv = Garmin(MemoryVault(), Transport { path, method, _ ->
+        // Multi-step backfill: morning sync (with avgOvernightHrv only, no status) -> unsuccessful midday retry
+        // with high daytime stress -> later successful HRV status backfill. Original morning stress stays intact
+        // AND needsMorningBackfill stays true until HRV status arrives.
+        val sharedVault = MemoryVault()
+        var phase = 0
+        val stagedClient = Garmin(sharedVault, Transport { path, method, _ ->
             when {
                 method == "POST" -> Response(200, "a.b.c")
-                path.contains("hrv-service") -> Response(404, "")
-                path.contains("usersummary") -> Response(200, """{"totalSteps":1000,"bodyBatteryAtWakeTime":90,"averageStressLevel":15}""")
-                else -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800}}""")
-            }
-        })
-        initialNoHrv.configure("sample")
-        initialNoHrv.sync(home, true, dayAfter)
-        val morningScore = home.snapshot(dayAfter).readinessScoreNormalized
-        assertEquals(Tier.GREEN, home.snapshot(dayAfter).readinessTier)
-
-        val partialRetry = Garmin(MemoryVault(), Transport { path, method, _ ->
-            when {
-                method == "POST" -> Response(200, "a.b.c")
-                path.contains("usersummary") -> Response(200, """{"totalSteps":3500,"bodyBatteryMostRecentValue":30,"averageStressLevel":65}""")
-                else -> Response(404, "")
-            }
-        })
-        partialRetry.configure("sample")
-        partialRetry.sync(home, true, dayAfter, onlyBackfillReadiness = true)
-        val afterRetry = home.snapshot(dayAfter)
-        assertEquals(morningScore, afterRetry.readinessScoreNormalized, 1e-9)
-        assertEquals(28800, afterRetry.sleepSeconds)
-        assertEquals(3500, afterRetry.steps)
-
-        // Late HRV arrival during backfill uses original morning stress/battery instead of afternoon stress.
-        val dayLateHrv = LocalDate.now().plusDays(3)
-        initialNoHrv.sync(home, true, dayLateHrv)
-        val lateHrvBackfill = Garmin(MemoryVault(), Transport { path, method, _ ->
-            when {
-                method == "POST" -> Response(200, "a.b.c")
+                phase == 0 && path.contains("hrv-service") -> Response(404, "")
+                phase == 0 && path.contains("usersummary") -> Response(200, """{"totalSteps":1000,"bodyBatteryAtWakeTime":90,"averageStressLevel":15}""")
+                phase == 0 -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}""")
+                phase == 1 && path.contains("usersummary") -> Response(200, """{"totalSteps":3500,"bodyBatteryMostRecentValue":30,"averageStressLevel":65}""")
+                phase == 1 -> Response(404, "")
                 path.contains("hrv-service") -> Response(200, """{"hrvSummary":{"lastNightAvg":55.4,"status":"BALANCED"}}""")
-                path.contains("usersummary") -> Response(200, """{"totalSteps":4000,"bodyBatteryMostRecentValue":25,"bodyBatteryHighestValue":90,"averageStressLevel":75}""")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":4200,"bodyBatteryMostRecentValue":25,"averageStressLevel":75}""")
                 else -> Response(404, "")
             }
         })
-        lateHrvBackfill.configure("sample")
-        lateHrvBackfill.sync(home, true, dayLateHrv, onlyBackfillReadiness = true)
-        val afterLateHrv = home.snapshot(dayLateHrv)
+        stagedClient.configure("sample")
+        val dayAfter = LocalDate.now().plusDays(2)
+        stagedClient.sync(home, true, dayAfter)
+        val afterMorning = home.snapshot(dayAfter)
+        val morningScore = afterMorning.readinessScoreNormalized
+        assertEquals(59, afterMorning.hrvMs)
+        assertEquals(Tier.GREEN, afterMorning.readinessTier)
+        assertTrue(stagedClient.needsMorningBackfill(dayAfter, afterMorning))
+
+        phase = 1
+        stagedClient.sync(home, true, dayAfter, onlyBackfillReadiness = true)
+        val afterFailedRetry = home.snapshot(dayAfter)
+        assertEquals(morningScore, afterFailedRetry.readinessScoreNormalized, 1e-9)
+        assertEquals(65, afterFailedRetry.stress)
+        assertTrue(stagedClient.needsMorningBackfill(dayAfter, afterFailedRetry))
+
+        phase = 2
+        stagedClient.sync(home, true, dayAfter, onlyBackfillReadiness = true)
+        val afterLateHrv = home.snapshot(dayAfter)
         assertEquals(55, afterLateHrv.hrvMs)
         assertEquals(Tier.GREEN, afterLateHrv.readinessTier)
-        assertTrue(afterLateHrv.readinessScoreNormalized >= 2.2, "Expected preserved morning readiness, got ${afterLateHrv.readinessScoreNormalized}")
+        assertFalse(stagedClient.needsMorningBackfill(dayAfter, afterLateHrv))
+        // avg(sleep 1.0, wakeBattery 0.90, morningStress 0.85, hrvStatus 1.0) * CAP = 0.9375 * 2.375 = 2.2265625
+        val expectedReadiness = listOf(1.0, 0.90, 0.85, 1.0).average() * com.tomer629.supertom.scoring.CAP
+        assertEquals(expectedReadiness, afterLateHrv.readinessScoreNormalized, 1e-6)
     }
 
     @Test fun replanAndScoreWithSnapshot() = runBlocking {

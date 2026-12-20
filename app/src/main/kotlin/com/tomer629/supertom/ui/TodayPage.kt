@@ -392,7 +392,7 @@ fun TodayPage(screen: Screen, data: Today, openWorkout: () -> Unit, openBreaks: 
 
     if (showReadinessInfo) {
         val pct = (day.readinessScoreNormalized / CAP * 100.0).coerceIn(0.0, 100.0).roundToInt()
-        val hasMorningSignals = day.sleepSeconds != null || day.hrvMs != null ||
+        val hasMorningSignals = day.sleepSeconds != null ||
             day.bodyBattery != null || day.stress != null || day.readinessScoreNormalized > 0.0
         val guidance = when {
             !hasMorningSignals -> "No morning Garmin signals synced yet. Tap the refresh icon after your watch syncs to Garmin Connect."
