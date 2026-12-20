@@ -14,6 +14,7 @@ import java.security.KeyStore
 import java.time.LocalDate
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,13 +129,14 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                 val dto = sleep.obj("dailySleepDTO") ?: sleep
                 val seconds = dto.number("sleepTimeSeconds") ?: summary.number("sleepingSeconds") ?: old.sleepSeconds
                 val battery = summary.number("bodyBatteryMostRecentValue") ?: summary.number("bodyBatteryHighestValue")
+                val wakeBattery = summary.number("bodyBatteryAtWakeTime") ?: summary.number("bodyBatteryHighestValue") ?: battery
                 val stress = summary.number("averageStressLevel")
                 val nightly = hrv.obj("hrvSummary") ?: hrv
                 // Estimate from available morning signals only. Missing readings have no weight.
                 val readiness = if (!full) null else listOfNotNull(
                     dto.obj("sleepScores")?.obj("overall")?.number("value")?.div(100.0)
                         ?: seconds?.let { (it / 28800.0).coerceAtMost(1.0) },
-                    (summary.number("bodyBatteryAtWakeTime") ?: battery)?.div(100.0),
+                    wakeBattery?.div(100.0),
                     stress?.let { 1.0 - it / 100.0 },
                     when (nightly.get("status")?.takeIf { it.isJsonPrimitive }?.asString) {
                         "BALANCED" -> 1.0
@@ -145,8 +147,10 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
                 ).takeIf { it.isNotEmpty() }?.average()?.coerceIn(0.0, 1.0)?.times(CAP)
                 val moderate = summary.number("moderateIntensityMinutes")
                 val vigorous = summary.number("vigorousIntensityMinutes")
+                val hrvMs = nightly.number("lastNightAvg") ?: nightly.number("lastNight")
+                    ?: dto.number("avgOvernightHrv") ?: old.hrvMs
                 old.copy(readinessScoreNormalized = readiness ?: old.readinessScoreNormalized,
-                    steps = steps, sleepSeconds = seconds, hrvMs = nightly.number("lastNightAvg") ?: old.hrvMs,
+                    steps = steps, sleepSeconds = seconds, hrvMs = hrvMs,
                     restingHr = summary.number("restingHeartRate") ?: heart.number("restingHeartRate") ?: old.restingHr,
                     bodyBattery = battery ?: old.bodyBattery, stress = stress ?: old.stress,
                     intensityMinutes = summary.number("intensityMinutes") ?: if (moderate == null && vigorous == null)
@@ -158,5 +162,5 @@ class Garmin(private val vault: Credentials, private val http: Transport = direc
 }
 
 private fun JsonObject.number(key: String) = get(key)?.takeIf { it.isJsonPrimitive }
-    ?.asString?.toIntOrNull()?.takeIf { it >= 0 }
+    ?.asString?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt()
 private fun JsonObject.obj(key: String) = get(key)?.takeIf { it.isJsonObject }?.asJsonObject

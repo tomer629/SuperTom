@@ -208,6 +208,7 @@ fun TodayPage(screen: Screen, data: Today, openWorkout: () -> Unit, openBreaks: 
     )
     val metrics = remember(day, data.baselines, data.weekly.intensityMinutes) { buildMetrics(data) }
     var inspectedMetric by remember { mutableStateOf<MetricCardData?>(null) }
+    var showReadinessInfo by remember { mutableStateOf(false) }
 
     fun rest() = screen.runTask {
         screen.home.refresh { it.copy(isRestDay = !it.restDayTargetMet, restDayTargetMet = !it.restDayTargetMet) }
@@ -266,7 +267,15 @@ fun TodayPage(screen: Screen, data: Today, openWorkout: () -> Unit, openBreaks: 
                 else -> Amber
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Label("READINESS  ·  ${day.readinessTier}", tint, Modifier.weight(1f))
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                        .clickable { showReadinessInfo = true }.padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Label("READINESS  ·  ${day.readinessTier}", tint)
+                    Label("ⓘ", Muted)
+                }
                 Text(
                     garminLabel,
                     color = garminColor,
@@ -378,6 +387,22 @@ fun TodayPage(screen: Screen, data: Today, openWorkout: () -> Unit, openBreaks: 
             metric.baselineNote?.let { Label(it, Cyan) }
             Text(metric.meaning, color = Color.White, fontSize = 14.sp)
             Label(metric.ranges, Muted)
+        }
+    }
+
+    if (showReadinessInfo) {
+        val pct = (day.readinessScoreNormalized / CAP * 100.0).coerceIn(0.0, 100.0).roundToInt()
+        val guidance = when {
+            day.readinessScoreNormalized <= 0.0 -> "No morning Garmin signals synced yet. Tap the refresh icon after your watch syncs to Garmin Connect."
+            day.readinessTier == Tier.GREEN -> "Well recovered: great day to push for overload and PRs."
+            day.readinessTier == Tier.YELLOW -> "Moderate recovery: train normally and watch pacing."
+            else -> "Low recovery: prioritize lighter work, mobility, or active recovery today."
+        }
+        DialogCard("Readiness  •  ${day.readinessTier} ($pct%)", { showReadinessInfo = false }) {
+            Label("RECOVERY PILLAR   ${recovery.fmt()} / ${RECOVERY_MAX.fmt()} pts", tint)
+            Text(guidance, color = Color.White, fontSize = 14.sp)
+            Label("Estimated from available morning signals: Sleep, morning peak Body Battery, daily Stress, and HRV status.", Muted)
+            Label("GREEN: 84%+  •  YELLOW: 51-83%  •  RED: < 51%", Muted)
         }
     }
 }

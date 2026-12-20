@@ -105,9 +105,14 @@ class VerificationTest {
         awaitText("7.8h")
         awaitText("64 ms")
         awaitText("55 bpm")
-        // Verify tapping a metric explains what it means.
+        // Verify tapping a metric explains what it means, and tapping READINESS opens readiness info.
         screen.onNodeWithText("HRV").performClick()
         awaitText("Close")
+        screen.onNodeWithText("Close").performClick()
+        screen.onNodeWithText("READINESS", substring = true).performClick()
+        screen.waitUntil(8000) {
+            screen.onAllNodesWithText("GREEN: 84%+", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         screen.onNodeWithText("Close").performClick()
         // Verify Start Workout preview switcher does not mutate A/B rotation.
         screen.onNodeWithText("Start Workout").performClick()

@@ -262,6 +262,38 @@ class DailyUseTest {
         assertEquals(Tier.GREEN, data.readinessTier)
     }
 
+    @Test fun garminSyncUsesMorningPeakBatteryAndParsesFloatOrFallbackHrv() = runBlocking {
+        val client = Garmin(MemoryVault(), Transport { path, method, _ ->
+            Response(200, when {
+                method == "POST" -> "a.b.c"
+                path.contains("usersummary") -> """{"totalSteps":4200,"restingHeartRate":54,"bodyBatteryMostRecentValue":25,"bodyBatteryHighestValue":88,"averageStressLevel":22}"""
+                path.contains("sleep-service") -> """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}"""
+                else -> """{"hrvSummary":{"lastNightAvg":55.4,"status":"BALANCED"}}"""
+            })
+        })
+        client.configure("sample")
+        client.sync(home, true)
+        val first = home.snapshot()
+        assertEquals(25, first.bodyBattery)
+        assertEquals(55, first.hrvMs)
+        assertEquals(Tier.GREEN, first.readinessTier)
+
+        val fallbackClient = Garmin(MemoryVault(), Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("hrv-service") -> Response(404, "")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":4200,"bodyBatteryMostRecentValue":30,"bodyBatteryHighestValue":90,"averageStressLevel":20}""")
+                else -> Response(200, """{"dailySleepDTO":{"sleepTimeSeconds":28800,"avgOvernightHrv":58.6}}""")
+            }
+        })
+        fallbackClient.configure("sample")
+        val tomorrow = LocalDate.now().plusDays(1)
+        fallbackClient.sync(home, true, tomorrow)
+        val second = home.snapshot(tomorrow)
+        assertEquals(59, second.hrvMs)
+        assertEquals(Tier.GREEN, second.readinessTier)
+    }
+
     @Test fun replanAndScoreWithSnapshot() = runBlocking {
         val id = home.training.start(home.today().template.id, System.currentTimeMillis(), Tier.YELLOW)
         home.change(id, 1, count=2, pins=listOf(13,11))
