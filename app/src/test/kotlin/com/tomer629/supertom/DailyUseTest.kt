@@ -321,6 +321,24 @@ class DailyUseTest {
         assertEquals(morningScore, afterRetry.readinessScoreNormalized, 1e-9)
         assertEquals(28800, afterRetry.sleepSeconds)
         assertEquals(3500, afterRetry.steps)
+
+        // Late HRV arrival during backfill uses original morning stress/battery instead of afternoon stress.
+        val dayLateHrv = LocalDate.now().plusDays(3)
+        initialNoHrv.sync(home, true, dayLateHrv)
+        val lateHrvBackfill = Garmin(MemoryVault(), Transport { path, method, _ ->
+            when {
+                method == "POST" -> Response(200, "a.b.c")
+                path.contains("hrv-service") -> Response(200, """{"hrvSummary":{"lastNightAvg":55.4,"status":"BALANCED"}}""")
+                path.contains("usersummary") -> Response(200, """{"totalSteps":4000,"bodyBatteryMostRecentValue":25,"bodyBatteryHighestValue":90,"averageStressLevel":75}""")
+                else -> Response(404, "")
+            }
+        })
+        lateHrvBackfill.configure("sample")
+        lateHrvBackfill.sync(home, true, dayLateHrv, onlyBackfillReadiness = true)
+        val afterLateHrv = home.snapshot(dayLateHrv)
+        assertEquals(55, afterLateHrv.hrvMs)
+        assertEquals(Tier.GREEN, afterLateHrv.readinessTier)
+        assertTrue(afterLateHrv.readinessScoreNormalized >= 2.2, "Expected preserved morning readiness, got ${afterLateHrv.readinessScoreNormalized}")
     }
 
     @Test fun replanAndScoreWithSnapshot() = runBlocking {
